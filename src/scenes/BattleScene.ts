@@ -37,6 +37,8 @@ interface BattleInit {
   enemyName:   string;
   enemyParty:  FishInstance[];
   returnScene: string;
+  sparring?: boolean;
+  practiceRetry?: boolean;
   isWildFish?:    boolean;
   isBoss?:        boolean;
   fishSpriteData?: FishSpriteData;
@@ -87,6 +89,7 @@ export default class BattleScene extends Phaser.Scene {
   private returnScene!: string;
   private phase: BattlePhase = 'player_pick';
   private isBoss = false;
+  private sparring = false;
 
   // UI refs
   private logText!:       Phaser.GameObjects.Text;
@@ -172,6 +175,7 @@ export default class BattleScene extends Phaser.Scene {
     this.returnScene = data.returnScene ?? 'Beach';
     this.isWildFish     = data.isWildFish ?? false;
     this.isBoss         = data.isBoss ?? false;
+    this.sparring = data.sparring === true;
     this.fishSpriteData = data.fishSpriteData;
     this.enemySpriteKey = data.enemySpriteKey;
 
@@ -208,7 +212,7 @@ export default class BattleScene extends Phaser.Scene {
     queueBattle(this, this.enemyParty, this.enemySpriteKey);
   }
 
-  create() {
+  create(data?: BattleInit) {
     this.ready = false;
     const party      = this.registry.get('party') as FishInstance[] | undefined;
     if (!party || party.length === 0) {
@@ -219,6 +223,7 @@ export default class BattleScene extends Phaser.Scene {
     }
     this.activeFishIndex = Math.max(0, party.findIndex(f => f.currentHp > 0));
     const playerFish = { ...party[this.activeFishIndex] };
+    if (this.sparring && data?.practiceRetry) playerFish.currentHp=playerFish.maxHp;
     const enemyFish  = { ...this.enemyParty[0] };
 
     // Build move PP map
@@ -270,7 +275,9 @@ export default class BattleScene extends Phaser.Scene {
     });
 
     const eName = this.fishDisplayName(enemyFish);
-    this.setLog(this.isBoss ? `${this.enemyName} sends out ${eName}!` : `A wild ${eName} appeared!`);
+    if (this.sparring) {
+      this.setLog(MobileInput.IS_MOBILE ? 'Tap a move to hit my shell!' : 'Pick a move with arrows. SPACE to hit!');
+    } else this.setLog(this.isBoss ? `${this.enemyName} sends out ${eName}!` : `A wild ${eName} appeared!`);
     this.cameras.main.fadeIn(350, 0, 0, 0);
 
     this.ready = true;
@@ -385,8 +392,16 @@ export default class BattleScene extends Phaser.Scene {
     }
 
     // ── Team & Item buttons ──────────────────────────────────────────────
-    this.buildActionButton(90, 670, 'TEAM', 'T', () => this.onTeamButton());
-    this.buildActionButton(230, 670, 'ITEMS', 'I', () => this.onItemButton());
+    if (this.sparring) {
+      const skip = this.add.rectangle(154,655,268,86,0x164559).setDepth(10).setStrokeStyle(3,0xffcf79);
+      this.add.text(154,655,MobileInput.IS_MOBILE ? 'Skip lesson' : 'Skip lesson [Esc]', {
+        fontFamily:'PokemonDP',fontSize:'30px',color:'#fff3d9',
+      }).setOrigin(.5).setDepth(11);
+      makeInteractive(skip, {onClick:()=>this.finishPractice('skip')});
+    } else {
+      this.buildActionButton(90, 670, 'TEAM', 'T', () => this.onTeamButton());
+      this.buildActionButton(230, 670, 'ITEMS', 'I', () => this.onItemButton());
+    }
 
     // ── Fish shapes ────────────────────────────────────────────────────────
     this.enemyShape  = this.buildFishShape(920, 200, this.state.enemyFish,  true);
@@ -593,7 +608,7 @@ export default class BattleScene extends Phaser.Scene {
       // Main button background
       const bg  = this.add.rectangle(0, 0, 252, 52, tColor);
       bg.setStrokeStyle(3, 0x2c1011);
-      makeInteractive(bg, { mobilePad: 0, hitW: 272, hitH: 68 });
+      makeInteractive(bg, { mobilePad: 0, hitW: 272, hitH: this.sparring ? 90 : 68 });
 
       // Inner highlight (top edge lighter)
       const highlight = this.add.rectangle(0, -18, 244, 8, 0xffffff, 0.12);
@@ -1353,6 +1368,11 @@ export default class BattleScene extends Phaser.Scene {
       }
     }
 
+    if (this.sparring) {
+      if (Phaser.Input.Keyboard.JustDown(this.escKey)) this.finishPractice('skip');
+      return;
+    }
+
     // C key = attempt catch (wild fish only)
     const cKey = this.input.keyboard!.keys[Phaser.Input.Keyboard.KeyCodes.C];
     if (cKey && Phaser.Input.Keyboard.JustDown(cKey) && this.isWildFish) {
@@ -1660,7 +1680,7 @@ export default class BattleScene extends Phaser.Scene {
       const book=journal(this.registry);
       const hit=adjustDamage(damage,train(book,member),true);
       this.state.enemyFish.currentHp = Math.max(0, this.state.enemyFish.currentHp - hit);
-      if (move.power>0 && practice(book,member)) {
+      if (!this.sparring && move.power>0 && practice(book,member)) {
         this.state.movePP[MASTER]=MOVES[MASTER].pp;
         this.refreshMoves=true;
         this.qLog(`${this.fishDisplayName(member)} mastered Breaker Cut!`);
@@ -1751,11 +1771,27 @@ export default class BattleScene extends Phaser.Scene {
   private nextPlayerTurn() {
     this.phase = 'player_pick';
     this.setButtonsEnabled(true);
-    this.setLog('What will you do?');
+    this.setLog(this.sparring
+      ? (MobileInput.IS_MOBILE ? 'Still crabby! Tap a move again.' : 'Still crabby! SPACE to hit again.')
+      : 'What will you do?');
+  }
+
+  // The lesson uses normal PP, accuracy, damage, status and enemy turns.
+  // Fight on copies. Neither a loss nor a reload spends HP or farms XP.
+  private finishPractice(result:'won'|'retry'|'skip') {
+    if (this.phase==='result' || (result==='skip' && this.phase!=='player_pick')) return;
+    this.phase='result';
+    this.setButtonsEnabled(false);
+    this.setLog(result==='won' ? 'Oof! Good hit, Captain!' : result==='retry' ? 'My shell got lucky!' : 'Fair winds, Captain!');
+    this.time.delayedCall(result==='skip' ? 0 : 650,()=>{
+      this.scene.stop();
+      this.scene.resume(this.returnScene,{practice:result});
+    });
   }
 
   // ─── Outcome ──────────────────────────────────────────────────────────────
   private enemyFainted() {
+    if (this.sparring) return this.finishPractice('won');
     this.phase = 'result';
     const enemy = this.state.enemyFish;
     const player = this.state.playerFish;
@@ -1954,6 +1990,7 @@ export default class BattleScene extends Phaser.Scene {
   }
 
   private playerFainted() {
+    if (this.sparring) return this.finishPractice('retry');
     this.phase = 'result';
     this.playerShape.setVisible(false);
     playSfx(this, 'sfx-faint', { volume: 0.35 });
@@ -2209,7 +2246,7 @@ export default class BattleScene extends Phaser.Scene {
       return;
     }
     this.logText.setText(msg);
-    this.time.delayedCall(this.isBoss ? 520 : 650, () => this.drainQueue(onDone));
+    this.time.delayedCall(this.sparring ? 375 : this.isBoss ? 520 : 650, () => this.drainQueue(onDone));
   }
 
   private setButtonsEnabled(on: boolean) {

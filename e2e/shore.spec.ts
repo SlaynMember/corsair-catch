@@ -78,7 +78,7 @@ async function saved(page:Page,scene:string,x:number,y:number) {
   },{
     party:[{speciesId:5,nickname:'Veteran',uid:'old',level:9,xp:40,currentHp:53,maxHp:62,
       moves:['tackle'],iv:{hp:10,attack:8,defense:8,speed:8}}],
-    inventory:{},collectedItems:[],fishCaughtTotal:5,selectedShip:1,playtime:119,starterChosen:true,hasRod:true,
+    inventory:{wood:3,rope:1},collectedItems:[],fishCaughtTotal:5,selectedShip:1,playtime:119,starterChosen:true,hasRod:true,
     playerX:x,playerY:y,position:{scene,x,y},
   });
 }
@@ -90,7 +90,11 @@ for (const touch of [false,true]) test.describe(touch?'touch':'desktop',()=>{
     const {press,resume,ready,measure,fleet,drag,end,photo,check}=await controls(page,touch);
     await press('Enter',640,374); await ready('Beach'); await page.waitForTimeout(650);
     await photo('chest');
-    expect(await measure('Beach','chest')).toBe(touch?'Walk to chest':'PRESS SPACE');
+    // The distant lid must not claim Space while the guide points to the crab.
+    expect(await page.evaluate(()=>{
+      const s=(window as any).game.scene.getScene('Beach');
+      return [s.chestContainer.visible,s.children.getByName('shore-prompt').visible,s.registry.get('lesson')];
+    })).toEqual([true,false,'meet']);
     await press('Space',1202,642);
     expect(await page.evaluate(()=>(window as any).game.scene.getScene('Beach').starterPickerOpen)).toBe(false);
     await press('p',112,57); await fleet(0,0,0); await photo('fleet');
@@ -129,12 +133,19 @@ for (const touch of [false,true]) test.describe(touch?'touch':'desktop',()=>{
     const {resume,measure,press,photo,check}=await controls(page,touch);
     await resume(scene);
     await photo(id); await measure(scene,id);
+    expect(await page.evaluate(()=>!!(window as any).game.registry.get('lesson'))).toBe(false);
     await press('Space',1202,642);
     expect(await page.evaluate(({scene,id})=>{
       const s=(window as any).game.scene.getScene(scene);
       return [s.children.getByName('shore-prompt').visible,
         id==='rope'?s.registry.get('collectedItems').includes('rope'):s.dlgOpen && (id!=='duel'||s.duelState==='dialogue')];
     },{scene,id})).toEqual([false,true]);
+    if (id==='barnaby') {
+      expect(await page.evaluate(()=>{
+        const s=(window as any).game.scene.getScene('Beach2');
+        return [s.dlgFull,s.registry.get('inventory')];
+      })).toEqual(["*hic* ...oh! You've already got a rod!",{wood:3,rope:1}]);
+    }
     check();
   });
   test('shore Log reopens the beach and a locked preview only explains its unlock',async({page})=>{
@@ -142,7 +153,10 @@ for (const touch of [false,true]) test.describe(touch?'touch':'desktop',()=>{
     await press('Enter',640,374); await ready('Beach');
     await press('l',904,56); await ready('Log');
     await press('Escape',1120,76); await ready('Beach');
-    await measure('Beach','chest');
+    expect(await page.evaluate(()=>{
+      const s=(window as any).game.scene.getScene('Beach');
+      return [s.children.getByName('first-voyage').visible,s.children.getByName('shore-prompt').visible];
+    })).toEqual([true,false]);
     await press('p',112,57); await fleet(0,0,0);
     await press('ArrowRight',495,365); await fleet(0,1,0);
     await press('Space',1054,630);

@@ -166,7 +166,8 @@ test.describe('Desktop', () => {
     await key('Space');
     await key('1');
     await page.waitForFunction(() => (window as any).game.registry.get('hasRod'));
-    await key('Escape');
+    // The chest shortcut grants the first fish without a dismissal step.
+    expect(await page.evaluate(()=>(window as any).game.scene.getScene('Beach').dlgOpen)).toBe(false);
     await key('p');
     await key('Space');
     await ready('Sailing');

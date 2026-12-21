@@ -992,15 +992,16 @@ export default class Beach2Scene extends Phaser.Scene {
     const inventory = (this.registry.get('inventory') as Record<string, number>) || {};
     const hasWood = (inventory['wood'] ?? 0) >= 3;
     const hasRope = (inventory['rope'] ?? 0) >= 1;
-    const hasBait = (inventory['bait'] ?? 0) >= 1;
-    const hasRod = (inventory['fishing_rod'] ?? 0) >= 1;
+    // Starter rods and older crafted rods are the same permanent tool.
+    const hasRod = this.registry.get('hasRod') || (inventory['fishing_rod'] ?? 0) >= 1;
+    if (hasRod) this.registry.set('hasRod',true);
 
     if (!this.uncleTalked) {
       this.uncleTalked = true;
       if (hasRod) {
         this.openDialogue([
           "*hic* ...oh! You've already got a rod!",
-          "Smart one, aren't ya? Go catch somethin' big!",
+          "Head east to cast from the pier tip.",
         ]);
       } else if (hasWood && hasRope) {
         this.openDialogue([
@@ -1017,6 +1018,7 @@ export default class Beach2Scene extends Phaser.Scene {
         if (inventory['rope'] <= 0) delete inventory['rope'];
         inventory['fishing_rod'] = (inventory['fishing_rod'] ?? 0) + 1;
         this.registry.set('inventory', inventory);
+        this.registry.set('hasRod',true);
       } else {
         const need: string[] = [];
         if (!hasWood) need.push('3 wood');
@@ -1026,7 +1028,7 @@ export default class Beach2Scene extends Phaser.Scene {
           "I'm your Uncle Barnaby! ...twice removed.",
           "I can teach ya to CRAFT things!",
           `Bring me ${need.join(' and ')} and I'll make ya a fishing rod.`,
-          "You can find wood and rope on the beach back east.",
+          "Try the beach to the west for wood and rope.",
         ]);
       }
     } else {
@@ -1044,13 +1046,14 @@ export default class Beach2Scene extends Phaser.Scene {
         if (inventory['rope'] <= 0) delete inventory['rope'];
         inventory['fishing_rod'] = (inventory['fishing_rod'] ?? 0) + 1;
         this.registry.set('inventory', inventory);
+        this.registry.set('hasRod',true);
       } else {
         const need: string[] = [];
         if (!hasWood) need.push('3 wood');
         if (!hasRope) need.push('1 rope');
         this.openDialogue([
           `*hic* ...still need ${need.join(' and ')} for that rod!`,
-          "Check the beach back east. Items respawn!",
+          "Home Beach is west of here.",
         ]);
       }
     }

@@ -159,6 +159,7 @@ export default class MainMenuScene extends Phaser.Scene {
         } else {
           deleteSave();
           resetVoyage(this.registry);
+          this.registry.set('lesson','meet');
         }
         // Dreamy white fade-out instead of black
         this.cameras.main.fadeOut(600, 255, 255, 255);

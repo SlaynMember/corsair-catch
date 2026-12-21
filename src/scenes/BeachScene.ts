@@ -1,3 +1,5 @@
+import { sparringCrab, reelRules, type Lesson } from '../systems/FirstVoyage';
+import { mountLesson, catchChoice } from '../ui/FirstVoyageUI';
 import { drawFleet, PAGES, PER_PAGE } from '../ui/FleetPanel';
 import { mountPrompt, type ShoreInteraction } from '../ui/ShorePrompt';
 import { markGlint } from '../ui/Glint';
@@ -150,6 +152,12 @@ export default class BeachScene extends Phaser.Scene {
   private tKey!: Phaser.Input.Keyboard.Key;
 
   // ── Starter picker ───────────────────────────────────────────────────────
+  private guidedPick = false;
+  private practiceRetry = false;
+  private haul?: ReturnType<typeof catchChoice>;
+  private keepFirst = true;
+  private blockActionUntil = 0;
+  private get lesson():Lesson|undefined { return this.registry.get('lesson'); }
   private starterPicked      = false;
   private starterPickerOpen  = false;
   private starterOverlay!:   Phaser.GameObjects.Container;
@@ -171,6 +179,7 @@ export default class BeachScene extends Phaser.Scene {
   private fishingBar!:     Phaser.GameObjects.Rectangle;
   private fishingMarker!:  Phaser.GameObjects.Rectangle;
   private fishingZone!:    Phaser.GameObjects.Rectangle;
+  private reelHint!: Phaser.GameObjects.Text;
   private fishingText!:    Phaser.GameObjects.Text;
   private fishingMarkerX   = 0;
   private fishingMarkerDir = 1;
@@ -183,7 +192,6 @@ export default class BeachScene extends Phaser.Scene {
   private captainSprite!: Phaser.GameObjects.Image;
   private readonly captainX = 280;
   private readonly captainY = 410;
-  private captainTalked = false;
   private captainPaceDir: 'left' | 'right' | 'idle' = 'right';
   private captainPaceTimer = 0;
   private captainAnimFrame = 0;
@@ -265,6 +273,14 @@ export default class BeachScene extends Phaser.Scene {
   }
 
   create(data?: { from?: string }) {
+    // Only a live Home lesson or an explicit Home checkpoint can be active.
+    // Real battles and travel must restore normal roaming enemies.
+    if (data?.from && data.from!=='continue') this.registry.remove('lesson');
+    this.guidedPick = false;
+    this.practiceRetry = false;
+    this.haul = undefined;
+    this.blockActionUntil = 0;
+    this.spacePrev = false;
     this.ready             = false;
     this.battlePending     = false;
     this.starterPicked     = this.registry.get('starterPicked') ?? false;
@@ -338,10 +354,9 @@ export default class BeachScene extends Phaser.Scene {
       if (this.chestGlow) { this.chestGlow.destroy(); this.chestGlow = undefined; }
       if (this.sailHint) this.sailHint.setVisible(true);
       if (this.fishHint) this.fishHint.setVisible(true);
-      this.spawnEnemies();
+      if (!this.lesson) this.spawnEnemies();
     }
 
-    // Shore fishing + left-edge sailing enabled on Beach 1
 
     // ── Captain NPC ──────────────────────────────────────────────────────
     this.createCaptainNPC();
@@ -456,6 +471,7 @@ export default class BeachScene extends Phaser.Scene {
     const exploring = () => this.ready && !this.isFishing && !this.battlePending &&
       !this.invOpen && !this.teamOpen && !this.dlgOpen && !this.starterPickerOpen && !this.talkOpen && !this.shipOpen && !this.sailTransitioning && !this.isPickingUp;
     mountPrompt(this, this.player, () => exploring() ? this.shoreAction() : undefined);
+    if (this.lesson) mountLesson(this, exploring, () => this.leaveLesson());
     mountLog(this, HOME, exploring,
       () => {
         this.player.setVelocity(0,0);
@@ -477,7 +493,15 @@ export default class BeachScene extends Phaser.Scene {
   }
 
   // ── Lifecycle: resume from Battle ───────────────────────────────────────
-  private onResume() {
+  private onResume(_sys:Phaser.Scenes.Systems, result?:{practice?:'won'|'skip'|'retry'}) {
+    if (result?.practice) {
+      this.practiceRetry = result.practice==='retry';
+      if (result.practice==='won') this.registry.set('lesson','fish');
+      if (result.practice==='skip') this.leaveLesson();
+      this.mobileInput?.setEnabled(true);
+      this.spacePrev=this.spaceKey.isDown;
+      this.blockActionUntil=this.time.now+240;
+    }
     if (this.battlePending) saveFromScene(this, this.player, this.starterPicked, this.playtime);
     this.battlePending = false;
     this.isFishing     = false;
@@ -716,14 +740,13 @@ export default class BeachScene extends Phaser.Scene {
     }
   }
 
-  // (Dock removed from Beach 1 — fishing and sailing happen on Beach 2)
 
   // ═══════════════════════════════════════════════════════════════════════════
   // CAPTAIN NPC
   // ═══════════════════════════════════════════════════════════════════════════
   private createCaptainNPC() {
-    const cx = this.captainX;
-    const cy = this.captainY;
+    const cx = this.lesson ? 520 : this.captainX;
+    const cy = this.lesson ? 450 : this.captainY;
 
     this.captainContainer = this.add.container(cx, cy).setDepth(4);
 
@@ -751,11 +774,11 @@ export default class BeachScene extends Phaser.Scene {
 
   /** Tick the NPC pacing + animation in update loop */
   private tickCaptainNPC(delta: number) {
-    this.captainPaceTimer += delta;
+    if (!this.lesson) this.captainPaceTimer += delta;
     this.captainAnimTimer += delta;
 
     // Pace cycle: idle 2s → walk right 2s → idle 2s → walk left 2s
-    const cycle = this.captainPaceTimer % 8000;
+    const cycle = this.lesson ? 0 : this.captainPaceTimer % 8000;
     if (cycle < 2000)      this.captainPaceDir = 'idle';
     else if (cycle < 4000) this.captainPaceDir = 'right';
     else if (cycle < 6000) this.captainPaceDir = 'idle';
@@ -793,80 +816,43 @@ export default class BeachScene extends Phaser.Scene {
     if (label) label.setPosition(this.captainContainer.x, this.captainContainer.y - 38);
   }
 
-  private talkToCaptain() {
-    const tutDone = this.registry.get('tutorialComplete') ?? false;
-
-    const greeting = !this.captainTalked
-      ? [
-          "*snaps claws together* Greetings, fellow crustacean!",
-          "I am a completely normal crab, as you can see.",
-          "Hatched from an egg and everything. Classic crab stuff.",
-        ]
-      : ["*adjusts crab suit* Oh hey! It's my favorite crab!"];
-
-    this.captainTalked = true;
-
-    if (!this.starterPicked) {
-      this.openTalkOverlay('Completely Normal Crab', [
-        ...greeting,
-        "Hey, I think I saw a treasure chest wash up!",
-        "Go check it out — might be something useful in there!",
-      ]);
-      this.talkClosing = true;  // no menu before starter is picked
-    } else if (!tutDone) {
-      // Start the forced tutorial
-      this.startTutorial();
-    } else {
-      this.openTalkOverlay('Completely Normal Crab', [
-        ...greeting,
-        "So what do you want to talk about?",
-      ]);
-    }
+  private leaveLesson() {
+    if (!this.lesson) return;
+    this.registry.remove('lesson');
+    if (this.starterPicked && this.enemies.length===0) this.spawnEnemies();
+    saveFromScene(this,this.player,this.starterPicked,this.playtime);
   }
 
-  // ═══════════════════════════════════════════════════════════════════════════
-  // TUTORIAL (forced on first play after picking starter)
-  // ═══════════════════════════════════════════════════════════════════════════
-  private startTutorial() {
-    const pressKey = MobileInput.IS_MOBILE ? 'TAP' : 'press SPACE';
-    const catchKey = MobileInput.IS_MOBILE ? 'the CATCH button' : 'C';
+  private talkToCaptain() {
+    if (!this.starterPicked) {
+      this.showStarterPicker(this.lesson==='meet');
+      return;
+    }
+    if (this.lesson==='practice') return this.practiceFight();
+    // Advice now lives behind an explicit visit. No compulsory lesson on Continue.
+    this.openTalkOverlay('Completely Normal Crab',['Psst. Need a claw?']);
+  }
 
-    // Use the talk overlay for the full tutorial sequence — no menu, just dialogue
-    this.openTalkOverlay('Completely Normal Crab', [
-      "*scuttles over excitedly*",
-      "HEY! You picked a fish! Very crab-like choice!",
-      "You also got a FISHING ROD from that chest!",
-      "Listen, let me teach you the ropes...",
-      // Fighting
-      "FIGHTING — See those crabs on the beach? The WILD ones, not me.",
-      `Walk into them and you'll start a battle!`,
-      MobileInput.IS_MOBILE ? 'Tap a move to attack.' : 'Pick a move with the arrow keys and press SPACE.',
-      "Each move has a type — fire beats nature, water beats fire...",
-      "Win the fight and your fish gets stronger!",
-      // Healing
-      MobileInput.IS_MOBILE ? 'Tap BAG to see your supplies.' : 'Press I to open your inventory.',
-      "In battle, hit ITEMS to use healing potions on your crew.",
-      "If ALL your fish faint, you'll black out and wash up here.",
-      "Your crew recovers to half health, but... it stings.",
-      // Fishing
-      `FISHING — Walk to the water's edge and ${pressKey}.`,
-      "You'll cast your rod and wait for a bite...",
-      `When the bar appears, ${pressKey} when the marker is in the GREEN zone!`,
-      "Nail the perfect center and you might catch it instantly!",
-      "Miss the zone and it gets away. Time it right!",
-      // Catching
-      `CATCHING — In a wild fish battle, press ${catchKey} to throw your net!`,
-      "The lower its HP, the better your catch chance.",
-      "Weaken it first, THEN catch. You can hold up to 6 fish.",
-      MobileInput.IS_MOBILE ? 'Tap CREW to check on your fish.' : 'Press T to check your crew anytime!',
-      // Wrap up
-      "That's the basics! Now get out there, Captain!",
-      "Head LEFT to Pirate Cove, or RIGHT to the dock.",
-      "Come talk to me anytime — I'm not going anywhere.",
-      "*adjusts crab costume* Totally natural crab behavior.",
-    ]);
-    this.talkClosing = true;  // auto-close after all lines
-    this.registry.set('tutorialComplete', true);
+  private practiceFight() {
+    if (this.battlePending || this.lesson!=='practice') return;
+    this.battlePending=true;
+    this.player.setVelocity(0,0);
+    this.mobileInput?.setEnabled(false);
+    const crab=sparringCrab();
+    this.scene.launch('Battle',{
+      enemyName:crab.nickname, enemyParty:[crab], returnScene:'Beach',
+      enemySpriteKey:'crab-basic', sparring:true, practiceRetry:this.practiceRetry,
+    });
+    this.scene.bringToTop('Battle');
+    this.scene.pause();
+  }
+
+  private notice(message:string) {
+    const note=this.add.text(640,265,message,{
+      fontFamily:'PokemonDP',fontSize:'31px',color:'#fff3d9',backgroundColor:'#102337',
+      padding:{x:16,y:8},
+    }).setOrigin(.5).setDepth(17).setName('shore-notice');
+    this.tweens.add({targets:note,y:245,alpha:0,delay:2100,duration:380,onComplete:()=>note.destroy()});
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -1034,9 +1020,9 @@ export default class BeachScene extends Phaser.Scene {
     const pickerHintStr = MobileInput.IS_MOBILE
       ? 'TAP a card to choose'
       : 'Press 1  2  3  to choose';
-    const hint = this.add.text(0, -240, pickerHintStr, {
+    const hint = this.add.text(0, -226, pickerHintStr, {
       fontFamily: 'PokemonDP, monospace',
-      fontSize: '24px',
+      fontSize: '33px',
       color:      '#f0e8d8',
       stroke: '#000000',
       strokeThickness: 2,
@@ -1135,14 +1121,22 @@ export default class BeachScene extends Phaser.Scene {
     // Selection starts on option 1
     this.starterSelection = 1;
 
-    this.starterOverlay.add([bg, title, hint, ...cardObjs]);
+    const quip=this.add.text(0,260,'“Pick a fish. My claws are full.”',{
+      fontFamily:'PokemonDP',fontSize:'34px',color:'#ffdc91',
+    }).setName('crab-quip').setOrigin(.5);
+    this.starterOverlay.add([bg, title, hint, ...cardObjs,quip]);
     this.starterOverlay.setVisible(false);
 
     // Stash card refs for highlight updates (bg is at index 0 in each card)
     this.starterOverlay.setData('cards', cardObjs);
   }
 
-  private showStarterPicker() {
+  private showStarterPicker(guided=false) {
+    this.guidedPick=guided;
+    this.blockActionUntil=this.time.now+220;
+    this.starterOverlay.getByName<Phaser.GameObjects.Text>('crab-quip').setVisible(guided);
+    // Discard stale selection keys pressed while walking.
+    for (const key of [this.oneKey,this.twoKey,this.threeKey]) Phaser.Input.Keyboard.JustDown(key);
     this.starterPickerOpen = true;
     this.starterSelection  = 1;
     this.starterOverlay.setVisible(true);
@@ -1170,7 +1164,10 @@ export default class BeachScene extends Phaser.Scene {
   }
 
   private confirmStarterPick(automatic = false) {
-    if (!automatic && !this.starterPickerOpen) return;
+    if (this.starterPicked || (!automatic && !this.starterPickerOpen)) return;
+    const guided=this.guidedPick && !automatic;
+    if (guided) this.registry.set('lesson','practice');
+    else this.registry.remove('lesson');
 
     const starterDefs = [
       { name: 'Emberkoi',    speciesId: 1,  moves: ['flame_jet', 'tackle'],    hp: 55, type: 'Fire'   },
@@ -1209,8 +1206,8 @@ export default class BeachScene extends Phaser.Scene {
     this.chestContainer.setVisible(false);
     if (this.chestGlow)  { this.chestGlow.destroy();  this.chestGlow = undefined; }
 
-    // Spawn crabs now that starter is picked
-    this.spawnEnemies();
+    // Keep wandering enemies out of the two playable exercises.
+    if (!guided) this.spawnEnemies();
 
     // Show SAIL + FISH hints now that starter is picked
     if (this.sailHint) this.sailHint.setVisible(true);
@@ -1218,25 +1215,14 @@ export default class BeachScene extends Phaser.Scene {
 
     saveFromScene(this, this.player, true, this.playtime);
 
-    if (automatic) return;
-    // Show dialogue + start tutorial
-    const tutDone = this.registry.get('tutorialComplete') ?? false;
-    if (!tutDone) {
-      // Show the fish-joined message, then the crab will start the tutorial
-      // when the player next talks to it (or after a short delay)
-      this.openDialogue([
-        `${def.name} joined your crew!`,
-        `You also found a FISHING ROD in the chest!`,
-        MobileInput.IS_MOBILE ? 'Tap SHIP to sail, or head south and tap ACT to fish.' : 'Press P to sail, or head south and press SPACE to fish.',
-      ]);
-    } else {
-      this.openDialogue([`${def.name} joined your crew!`, 'Watch out — crabs on the beach!']);
+    if (guided) this.practiceFight();
+    else if (!automatic) {
+      this.blockActionUntil=this.time.now+220;
+      this.notice(def.name+' joined! Rod ready.');
     }
   }
 
-  // ═══════════════════════════════════════════════════════════════════════════
-  // GROUND ITEMS
-  // ═══════════════════════════════════════════════════════════════════════════
+  // Ground items
   private spawnGroundItems() {
     const defs = [
       { id: 'wood',   name: 'Driftwood',       x: 340, y: 390 },
@@ -1590,39 +1576,19 @@ export default class BeachScene extends Phaser.Scene {
       case 'fish':
         this.talkPhase = 'dialogue';
         this.talkSpeaker.setText('Completely Normal Crab');
-        const pressKey = MobileInput.IS_MOBILE ? 'TAP' : 'press SPACE';
-        this.talkDlgQueue = [
-          "Ah yes, fishing! A very crab activity!",
-          `Walk down to the water's edge and ${pressKey}.`,
-          "You'll cast your line and wait for a bite...",
-          `When the bar appears, ${pressKey} in the sweet spot!`,
-          "Nail the timing and you might catch it outright!",
-          "Otherwise you'll have to battle it first.",
-          "Weaken it, then press C to throw your net! Classic crab move.",
-          "*wipes sweat from inside costume*",
-        ];
+        this.talkDlgQueue = MobileInput.IS_MOBILE
+          ? ['Tap ACT at the surf. Reel in green.', 'If it fights, weaken it and tap CATCH.']
+          : ['SPACE at the surf. SPACE again in green.', 'If it fights, weaken it and press C.'];
         this.advanceTalkDlg();
         break;
 
       case 'next':
         this.talkPhase = 'dialogue';
         this.talkSpeaker.setText('Completely Normal Crab');
-        if (!this.starterPicked) {
-          this.talkDlgQueue = [
-            "See that treasure chest? Go open it!",
-            "Pick your first fish — every crab needs a crew!",
-            "...Crabs have crews. Trust me on this.",
-          ];
-        } else {
-          this.talkDlgQueue = [
-            "Try fishing at the shore — walk to the water and cast your line!",
-            "The crabs around here are feisty — great for training!",
-            "Wait. Did I say crabs? I meant the... wild ones.",
-            "Not me. I'm one of you. Obviously.",
-            MobileInput.IS_MOBILE ? 'Tap SHIP, pick your vessel and tap SET SAIL.' : 'Press P, pick your vessel and press SPACE to sail.',
-            "There's a whole ocean out there, Captain!",
-          ];
-        }
+        this.talkDlgQueue = [
+          'West for a duel, east for the pier.',
+          MobileInput.IS_MOBILE?'Tap SHIP to sail to Coral Atoll.':'Press P to sail to Coral Atoll.',
+        ];
         this.advanceTalkDlg();
         break;
 
@@ -1647,9 +1613,7 @@ export default class BeachScene extends Phaser.Scene {
         this.talkClosing = true;
         this.talkSpeaker.setText('Completely Normal Crab');
         this.talkDlgQueue = [
-          "See you later! *does a little sideways walk*",
-          "That's how we crabs say goodbye.",
-          "I read that in a book. A crab book. For crabs.",
+          "See you sideways!",
         ];
         this.advanceTalkDlg();
         break;
@@ -1739,14 +1703,6 @@ export default class BeachScene extends Phaser.Scene {
       fontFamily: 'PixelPirate', fontSize: '26px', color: '#ffe066',
     }).setOrigin(0.5);
     button.add([bg, name]);
-    if (!this.starterPicked) {
-      const note = this.add.text(24, 109, MobileInput.IS_MOBILE ? 'Drag left to walk\nor sail with Tidecrawler' : 'Sail with Tidecrawler\nor choose at the chest', {
-        fontFamily:'PokemonDP, monospace', fontSize:'25px', color:'#fff2c0', stroke:'#201327', strokeThickness:4,
-      }).setDepth(20);
-      const sync = () => note.setVisible(!this.starterPicked && button.visible && !this.starterPickerOpen);
-      this.events.on('postupdate', sync);
-      this.events.once('shutdown', () => this.events.off('postupdate', sync));
-    }
     if (this.registry.get('stormReef')?.badge) {
       button.add(this.add.image(134, 0, 'storm-crest').setDisplaySize(66,66));
     }
@@ -1820,7 +1776,7 @@ export default class BeachScene extends Phaser.Scene {
       if (this.chestGlow) { this.chestGlow.destroy(); this.chestGlow = undefined; }
       if (this.sailHint) this.sailHint.setVisible(true);
       if (this.fishHint) this.fishHint.setVisible(true);
-      this.spawnEnemies();
+      if (!this.lesson) this.spawnEnemies();
     }
 
     this.playtime = save.playtime ?? 0;
@@ -1867,12 +1823,25 @@ export default class BeachScene extends Phaser.Scene {
 
     // Space just-pressed detection (keyboard + mobile action button)
     const spaceDown     = this.spaceKey.isDown;
-    const spaceJustDown = (this.mobileInput?.isActionJustDown() ?? false) || (spaceDown && !this.spacePrev);
+    const pressed = (this.mobileInput?.isActionJustDown() ?? false) || (spaceDown && !this.spacePrev);
+    const spaceJustDown = pressed && this.time.now>=this.blockActionUntil;
     this.spacePrev  = spaceDown;
 
     // ── Starter picker takes full control ──────────────────────────────────
     if (this.starterPickerOpen) {
       this.tickStarterPicker(spaceJustDown);
+      return;
+    }
+
+    if (this.haul) {
+      if (this.time.now<this.blockActionUntil) return;
+      if (Phaser.Input.Keyboard.JustDown(this.oneKey)) this.resolveHaul(true);
+      else if (Phaser.Input.Keyboard.JustDown(this.twoKey)) this.resolveHaul(false);
+      else if (spaceJustDown) this.resolveHaul(this.keepFirst);
+      else if (Phaser.Input.Keyboard.JustDown(this.cursors.left!) || Phaser.Input.Keyboard.JustDown(this.cursors.right!)) {
+        this.keepFirst=!this.keepFirst && this.registry.get('party').length<6;
+        this.haul.focus(this.keepFirst);
+      }
       return;
     }
 
@@ -1885,6 +1854,11 @@ export default class BeachScene extends Phaser.Scene {
     // Talk overlay takes full control (blocks all other UI)
     if (this.talkOpen) {
       this.tickTalkOverlay(delta, spaceJustDown);
+      return;
+    }
+
+    if (this.isFishing) {
+      this.tickFishing(delta, spaceJustDown);
       return;
     }
 
@@ -1918,11 +1892,6 @@ export default class BeachScene extends Phaser.Scene {
       return;
     }
 
-    // Fishing takes over everything
-    if (this.isFishing) {
-      this.tickFishing(delta, spaceJustDown);
-      return;
-    }
 
     // ESC closes dialogue
     if (this.dlgOpen && Phaser.Input.Keyboard.JustDown(this.escKey)) {
@@ -1958,6 +1927,7 @@ export default class BeachScene extends Phaser.Scene {
     this.checkEnemyCollisions();
     if (this.battlePending) return;
     if (spaceJustDown && !this.battlePending) this.shoreAction()?.act?.();
+    if (this.battlePending || this.starterPickerOpen || this.isFishing || this.talkOpen) return;
     this.depthSort();
 
     // Transition zone checks (with cooldown to prevent spawn-inside-zone loops)
@@ -1975,6 +1945,7 @@ export default class BeachScene extends Phaser.Scene {
 
     if (!this.transitionCooldown && !this.sailTransitioning && (inB3 || inB2)) {
       this.ensureCrew();
+      this.leaveLesson();
       this.registry.set('playtime', this.playtime);
       if (inB3) this.goToBeach3();
       else if (inB2) this.goToBeach2();
@@ -2015,7 +1986,7 @@ export default class BeachScene extends Phaser.Scene {
       this.updateStarterHighlight();
     }
 
-    // Space/Enter to confirm current selection
+    // Only a fresh Space press can confirm the focused card.
     if (spaceJustDown) {
       this.confirmStarterPick();
     }
@@ -2056,7 +2027,7 @@ export default class BeachScene extends Phaser.Scene {
     this.player.setVelocity(vx, vy);
 
     // South boundary is enforced by physics.world.setBounds (WALK_MAX_Y).
-    // No dock on Beach 1 — player simply can't walk into the water.
+    // The shore is for fishing. SHIP handles departure.
 
     this.tickAnim(vx !== 0 || vy !== 0, delta);
 
@@ -2234,8 +2205,8 @@ export default class BeachScene extends Phaser.Scene {
       return {id:'chest',anchor:this.chestContainer,verb:'Open',act:()=>this.showStarterPicker()};
     }
     const captain=this.captainContainer;
-    if (Math.hypot(captain.x-px,captain.y-py)<50) {
-      return {id:'captain',anchor:captain,caption:captain.getData('label'),verb:'Talk',act:()=>this.talkToCaptain()};
+    if (this.lesson!=='fish' && Math.hypot(captain.x-px,captain.y-py)<50) {
+      return {id:'captain',anchor:captain,caption:captain.getData('label'),verb:this.lesson==='practice'?'Practice':'Talk',act:()=>this.talkToCaptain()};
     }
     for (const item of this.groundItems) {
       if (item.collected || Math.hypot(item.x-px,item.y-py)>=(item.isSign?40:50)) continue;
@@ -2245,11 +2216,12 @@ export default class BeachScene extends Phaser.Scene {
     if (isInZone(px,py,this.tmx.fishing)) {
       return {id:'fish',anchor:this.player,verb:'Cast',act:()=>{
         this.ensureCrew();
+        if (this.lesson==='practice') this.leaveLesson();
         if (!this.registry.get('hasRod')) this.openDialogue(['You need a fishing rod first!']);
         else this.startFishing();
       }};
     }
-    if (chest) return {id:'chest',anchor:this.chestContainer,verb:'Open'};
+    if (chest && !this.lesson) return {id:'chest',anchor:this.chestContainer,verb:'Open'};
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -2647,6 +2619,7 @@ export default class BeachScene extends Phaser.Scene {
       color: '#f0e8d8',
     }).setOrigin(0.5);
 
+    this.reelHint=hint.setFontSize(31).setVisible(false);
     this.fishingOverlay.add([bg, this.fishingText, barBg, this.fishingZone, this.fishingMarker, hint]);
     this.fishingOverlay.setVisible(false);
   }
@@ -2654,6 +2627,11 @@ export default class BeachScene extends Phaser.Scene {
   private startFishing() {
     if (!this.starterPicked) return;
     this.isFishing = true;
+    const guided=this.lesson==='fish';
+    this.currentDir='south';
+    this.fishingZone.setDisplaySize(2*reelRules(guided).half,36).setStrokeStyle(3,0xb7ffc5);
+    this.reelHint.setVisible(false);
+    this.fishingBar.setVisible(false);
     this.player.setVelocity(0, 0);
     this.mobileInput?.showContextButtons('fishing');
 
@@ -2662,7 +2640,8 @@ export default class BeachScene extends Phaser.Scene {
     this.hookedFish = FISH_SPRITE_DB.find(f => f.textureKey === roll.textureKey)
       ?? FISH_SPRITE_DB.filter(f => f.evolutionStage <= 2)[0];
     this.fishingRolledLevel = roll.level;
-    this.fishingBiteTime = 1500 + Math.random() * 2000;
+    this.fishingBiteTime = guided ? 620 : 1500 + Math.random() * 2000;
+    if (guided) this.mobileInput?.setEnabled(false);
 
     // Start with the cast animation on the player sprite
     this.fishingPhase = 'castAnim';
@@ -2687,11 +2666,12 @@ export default class BeachScene extends Phaser.Scene {
 
   private tickFishing(delta: number, spaceJustDown: boolean) {
     this.fishingTimer += delta;
+    const guided=this.lesson==='fish';
 
     // ── Cast animation phase — play 16-frame rod cast on player sprite ──
     if (this.fishingPhase === 'castAnim') {
       this.castAnimTimer += delta;
-      if (this.castAnimTimer >= 80) { // ~80ms per frame → ~1.3s total
+      if (this.castAnimTimer >= (guided?48:80)) { // ~80ms per frame → ~1.3s total
         this.castAnimTimer = 0;
         this.castAnimFrame++;
       }
@@ -2712,7 +2692,7 @@ export default class BeachScene extends Phaser.Scene {
     }
 
     if (this.fishingPhase === 'cast') {
-      if (this.fishingTimer > 800) {
+      if (this.fishingTimer > (guided?200:800)) {
         this.fishingPhase = 'wait';
         this.fishingTimer = 0;
         this.fishingText.setText('Waiting...');
@@ -2728,6 +2708,9 @@ export default class BeachScene extends Phaser.Scene {
         if (this.hookedFish) sight(journal(this.registry), HOME, this.hookedFish.textureKey);
         this.fishingTimer = 0;
         this.fishingText.setText('!! BITE !!');
+        this.reelHint.setText(MobileInput.IS_MOBILE?'Tap when the marker is in green':'SPACE when the marker is in green').setVisible(true);
+        this.fishingBar.setVisible(true);
+        if (guided) this.mobileInput?.setEnabled(true);
 
         // Show the reel bar
         this.fishingMarker.setVisible(true);
@@ -2741,23 +2724,27 @@ export default class BeachScene extends Phaser.Scene {
       }
 
       // Player can cancel during wait
-      if (spaceJustDown) {
+      if (!guided && spaceJustDown) {
         this.endFishing();
         return;
       }
     } else if (this.fishingPhase === 'bite') {
       // Move marker back and forth
-      const speed = 400; // pixels per second
+      const {speed,half,timeout}=reelRules(guided);
       this.fishingMarkerX += this.fishingMarkerDir * speed * (delta / 1000);
       if (this.fishingMarkerX > 240) { this.fishingMarkerX = 240; this.fishingMarkerDir = -1; }
       if (this.fishingMarkerX < -240) { this.fishingMarkerX = -240; this.fishingMarkerDir = 1; }
       this.fishingMarker.setX(this.fishingMarkerX);
 
-      // Bite window: 4 seconds before it gets away
-      if (this.fishingTimer > 4000) {
+      if (this.fishingTimer > timeout || spaceJustDown) {
+        if (guided) this.mobileInput?.setEnabled(false);
+        this.reelHint.setVisible(false);
+        this.fishingBar.setVisible(false);
+      }
+      if (this.fishingTimer > timeout) {
         this.fishingPhase = 'done';
         this.fishingTimer = 0;
-        this.fishingText.setText('It got away...');
+        this.fishingText.setText(guided?'Cast again!':'It got away...');
         this.fishingMarker.setVisible(false);
         this.fishingZone.setVisible(false);
         this.time.delayedCall(1200, () => this.endFishing());
@@ -2772,8 +2759,18 @@ export default class BeachScene extends Phaser.Scene {
         // Check if marker is in the green zone
         const markerX = this.fishingMarkerX;
         const zoneX = this.fishingZone.x;
-        const zoneHalfW = 50; // zone is 100px wide
-        const inZone = Math.abs(markerX - zoneX) < zoneHalfW;
+        const inZone = Math.abs(markerX - zoneX) < half;
+        if (guided && inZone && this.hookedFish) {
+          this.fishingPhase='done';
+          this.fishingOverlay.setVisible(false);
+          this.mobileInput?.setEnabled(false);
+          this.keepFirst=this.registry.get('party').length<6;
+          this.blockActionUntil=this.time.now+180;
+          for (const key of [this.oneKey,this.twoKey,this.cursors.left!,this.cursors.right!]) Phaser.Input.Keyboard.JustDown(key);
+          this.haul=catchChoice(this,this.hookedFish,this.fishingRolledLevel,this.glintHook,
+            this.keepFirst,this.keepFirst,keep=>this.resolveHaul(keep));
+          return;
+        }
 
         if (inZone && this.hookedFish) {
           // Great timing! Chance of direct catch vs battle
@@ -2803,12 +2800,29 @@ export default class BeachScene extends Phaser.Scene {
         } else {
           // Missed the zone
           this.fishingPhase = 'done';
-          this.fishingText.setText('Missed! It got away...');
+          this.fishingText.setText(guided?'Missed! Cast again.':'Missed! It got away...');
           this.time.delayedCall(1200, () => this.endFishing());
         }
       }
     }
     // 'done' phase: just wait for delayed calls
+  }
+
+  // Until the decision, Continue restores the fishing spot with no award.
+  // Consume the panel before touching inventory so two taps cannot award twice.
+  private resolveHaul(keep:boolean) {
+    if (!this.haul || !this.hookedFish || this.time.now<this.blockActionUntil) return;
+    const party:FishInstance[]=this.registry.get('party');
+    if (keep && party.length>=6) return;
+    this.haul.panel.destroy();
+    this.haul=undefined;
+    this.endFishing();
+    this.blockActionUntil=this.time.now+300;
+    this.registry.remove('lesson');
+    this.addCaughtFish(this.hookedFish,keep?'keep':'release');
+    if (!this.enemies.length) this.spawnEnemies();
+    this.notice(this.hookedFish.name+(keep?' joined!':' released!')+
+      (MobileInput.IS_MOBILE ? '  •  Tap SHIP to sail' : '  •  P to sail'));
   }
 
   private endFishing() {
@@ -2817,13 +2831,19 @@ export default class BeachScene extends Phaser.Scene {
     this.fishingTimer = 0;
     this.fishingOverlay.setVisible(false);
     this.mobileInput?.showContextButtons('overworld');
+    this.mobileInput?.setEnabled(true);
   }
 
-  private addCaughtFish(fishData: FishSpriteData) {
+  private addCaughtFish(fishData: FishSpriteData, choice?:'keep'|'release') {
     const party = (this.registry.get('party') as FishInstance[]) || [];
     catalog(journal(this.registry), HOME, {speciesId:fishData.textureKey,level:this.fishingRolledLevel,glint:this.glintHook},party);
     this.registry.inc('fishCaughtTotal',1);
+    if (choice==='release') {
+      saveFromScene(this,this.player,true,this.playtime);
+      return;
+    }
     if (party.length >= 6) {
+      saveFromScene(this,this.player,true,this.playtime);
       this.openDialogue([`${fishData.name} was caught!`, 'But your party is full...', 'It swam away.']);
       return;
     }
@@ -2850,7 +2870,7 @@ export default class BeachScene extends Phaser.Scene {
     party.push(newFish);
     this.registry.set('party', party);
     saveFromScene(this, this.player, true, this.playtime);
-    this.showCatchOverlay(fishData, level);
+    if (!choice) this.showCatchOverlay(fishData, level);
   }
 
   /** Show a "CAUGHT!" overlay with fish sprite, name, type, level, rarity */
@@ -3106,6 +3126,7 @@ export default class BeachScene extends Phaser.Scene {
       return;
     }
     this.ensureCrew();
+    this.leaveLesson();
     this.registry.set('selectedShip', ship.spriteIndex);
     this.sailToSea();
   }

@@ -44,7 +44,7 @@ export function mountPrompt(scene:Phaser.Scene, player:Phaser.GameObjects.Sprite
     if (!target) { label.setVisible(false);return; }
     const camera=scene.cameras.main;
     const text=target.id==='chest'
-      ? touch ? (target.act?'ACT  •  Open':'Walk to chest') : 'PRESS SPACE'
+      ? target.act ? (touch?'ACT  •  Open':'PRESS SPACE') : 'Walk to chest'
       : `${touch?'ACT':'SPACE'}  •  ${target.verb}`;
     if (label.text!==text) label.setText(text);
     const pos=positionPrompt(target.anchor.getBounds(),label,camera.worldView,camera.zoom,player);
