@@ -100,6 +100,10 @@ test('mobile voyage from New Game through the home dock, shore battle, catch and
     const home = s.islandNameLabels.find((entry:any) => entry.isl.name === 'Home Beach');
     return [Math.abs(home.text.y - s.ship.y) > 50, s.target.x, s.target.y, s.berthMarker.visible];
   })).toEqual([true,770,600,true]);
+  for (const name of ['Home Beach','Coral Atoll']) {
+    await tap([640,30]);
+    await page.waitForFunction(n=>(window as any).game.scene.getScene('Sailing').destination.name===n,name);
+  }
   await drag([265,420],true);
   await page.waitForFunction(() => (window as any).game.scene.getScene('Sailing').ship.y < 3300);
   await shot('sea');

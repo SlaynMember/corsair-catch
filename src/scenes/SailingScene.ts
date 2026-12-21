@@ -865,6 +865,8 @@ export default class SailingScene extends Phaser.Scene {
     course.setStrokeStyle(2, GOLD, .7);
     this.hudCoords.setY(12);
     this.hudContainer.add([course, this.hudCoords]);
+    // Hit testing reads the child's scroll factor independently of the HUD container.
+    course.setScrollFactor(0);
     makeInteractive(course, { onClick: () => this.cycleCourse() });
 
     // Compass (center-right)
