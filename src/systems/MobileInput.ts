@@ -47,6 +47,9 @@ export default class MobileInput {
       (('ontouchstart' in window || navigator.maxTouchPoints > 0) &&
         window.innerWidth <= 1024));
 
+  // Keep text outside the entire tap target, including its invisible margin.
+  static readonly ACTION_INSET = ACTION_BTN_RADIUS + ACTION_BTN_MARGIN + ACTION_BTN_HIT_RADIUS;
+
   private scene: Phaser.Scene;
 
   // --- Joystick ---

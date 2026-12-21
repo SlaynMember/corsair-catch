@@ -1,4 +1,4 @@
-import { mountPrompt, type ShoreInteraction } from '../ui/ShorePrompt';
+import { bindLineHint, lineHint, mountPrompt, shoreName, shoalRings, type ShoreInteraction } from '../ui/ShorePrompt';
 import { mountLog } from './LogScene';
 import { catalog, glint, EAST, journal, pool, sight } from '../systems/Expedition';
 import { makeInteractive } from '../ui/UIFactory';
@@ -191,10 +191,8 @@ export default class Beach2Scene extends Phaser.Scene {
 
     if (this.dockRect) {
       const dr = this.dockRect;
-      this.add.text(dr.x + dr.width - 64, dr.y - 82, 'FISH \u25bc', {
-        fontFamily: 'PokemonDP, monospace', fontSize: '23px',
-        color: '#2dafb8', stroke: '#2c1011', strokeThickness: 3,
-      }).setOrigin(0.5).setDepth(4);
+      shoalRings(this,dr.x+dr.width-34,dr.y-76);
+      shoalRings(this,490,545);
     }
 
     // ── Player ──────────────────────────────────────────────────────────
@@ -428,13 +426,14 @@ export default class Beach2Scene extends Phaser.Scene {
     const s3 = this.add.rectangle(-bw / 2 + 4, 0, 8, bh, stripColor);
     const s4 = this.add.rectangle( bw / 2 - 4, 0, 8, bh, stripColor);
     this.dlgText = this.add.text(-bw / 2 + 20, -bh / 2 + 16, '', {
-      fontFamily: 'PokemonDP, monospace', fontSize: '22px', color: '#2c1011',
-      wordWrap: { width: bw - 48 }, lineSpacing: 6,
+      fontFamily: 'PokemonDP, monospace', fontSize: MobileInput.IS_MOBILE ? '28px' : '22px', color: '#2c1011',
+      wordWrap: { width: bw - 48 - (MobileInput.IS_MOBILE ? MobileInput.ACTION_INSET : 0) }, lineSpacing: 6,
     });
-    const promptStr = MobileInput.IS_MOBILE ? 'TAP \u25bc' : '\u25bc';
+    const promptStr = lineHint(true,false);
     const prompt = this.add.text(bw / 2 - 20, bh / 2 - 16, promptStr, {
       fontFamily: 'PokemonDP, monospace', fontSize: '20px', color: '#8b6b4d',
     }).setOrigin(1, 1);
+    bindLineHint(prompt,()=>this.dlgOpen ? lineHint(this.dlgTyping,this.dlgQueue.length>0) : undefined);
     this.dlgContainer.add([bg, s1, s2, s3, s4, this.dlgText, prompt]);
     this.dlgContainer.setVisible(false);
     this.tweens.add({
@@ -927,6 +926,7 @@ export default class Beach2Scene extends Phaser.Scene {
       fontFamily: 'PokemonDP, monospace', fontSize: '14px',
       color: '#f0e8d8', stroke: '#2c1011', strokeThickness: 3,
     }).setOrigin(0.5).setDepth(5);
+    shoreName(this.uncleLabel);
   }
 
   /** Drunk stumble patrol cycle:
@@ -1211,10 +1211,10 @@ export default class Beach2Scene extends Phaser.Scene {
   private shoreAction(): ShoreInteraction | undefined {
     const uncle=this.uncleContainer;
     if (uncle && Math.hypot(uncle.x-this.player.x,uncle.y-this.player.y)<70) {
-      return {id:'barnaby',anchor:uncle,caption:this.uncleLabel,verb:'Talk',act:()=>this.talkToUncle()};
+      return {id:'barnaby',anchor:uncle,figures:[this.uncleSprite],caption:this.uncleLabel,verb:'Talk to Barnaby',act:()=>this.talkToUncle()};
     }
     if (isInZone(this.player.x,this.player.y+16,this.tmx.fishing)) {
-      return {id:'fish',anchor:this.player,verb:'Cast',act:()=>{
+      return {id:'fish',anchor:this.player,figures:[this.player],verb:'Cast',act:()=>{
         if (!this.registry.get('hasRod')) this.openDialogue(['You need a fishing rod first!']);
         else this.startFishing();
       }};
@@ -1264,6 +1264,7 @@ export default class Beach2Scene extends Phaser.Scene {
         stroke: '#000000',
         strokeThickness: 2,
       }).setOrigin(0.5);
+      shoreName(label);
       container.add([label]);
 
       const speed = def.spriteKey === 'jelly' ? 30 + Math.random() * 12

@@ -1,4 +1,4 @@
-import { mountPrompt, type ShoreInteraction } from '../ui/ShorePrompt';
+import { bindLineHint, lineHint, mountPrompt, shoreName, shoalRings, type ShoreInteraction } from '../ui/ShorePrompt';
 import { mountLog } from './LogScene';
 import { catalog, glint, WEST, journal, pool, sight } from '../systems/Expedition';
 import { makeInteractive } from '../ui/UIFactory';
@@ -174,6 +174,16 @@ export default class Beach3Scene extends Phaser.Scene {
 
     // ── Player spawn + transition zone ────────────────────────────────────
     const b1zone = findTransition('to-beach1', this.tmx.transitions);
+
+    // Only the two open edges are fishable. The painted wreck and the
+    // boarded mouth remain scenery, with no pickup brackets or action verb.
+    shoalRings(this,195,410);
+    shoalRings(this,737,618);
+    if (this.textures.exists('env-driftwood')) {
+      for (const angle of [-17,17]) {
+        this.add.image(991,363,'env-driftwood').setDisplaySize(110,24).setAngle(angle).setDepth(2);
+      }
+    }
 
     // Transition hint near the zone
     if (b1zone) {
@@ -356,6 +366,7 @@ export default class Beach3Scene extends Phaser.Scene {
     const nameB = this.add.text(DUEL_SPACING / 2, -28, 'Bonecrusher', nameStyle).setOrigin(0.5);
 
     this.duelContainer.add([this.duelPirateA, this.duelPirateB, vs, nameA, nameB]);
+    for (const title of [nameA,nameB,vs]) shoreName(title);
   }
 
   private tickPirateDuel(delta: number) {
@@ -529,6 +540,7 @@ export default class Beach3Scene extends Phaser.Scene {
         fontFamily: 'PokemonDP, monospace', fontSize: '12px',
         color: '#ffffff', stroke: '#000000', strokeThickness: 2,
       }).setOrigin(0.5);
+      shoreName(label);
       container.add([label]);
 
       const speed = def.spriteKey === 'jelly' ? 55 + Math.random() * 20
@@ -642,13 +654,16 @@ export default class Beach3Scene extends Phaser.Scene {
     const s3 = this.add.rectangle(-bw / 2 + 4, 0, 8, bh, stripColor);
     const s4 = this.add.rectangle( bw / 2 - 4, 0, 8, bh, stripColor);
     this.dlgText = this.add.text(-bw / 2 + 20, -bh / 2 + 16, '', {
-      fontFamily: 'PokemonDP, monospace', fontSize: '22px', color: '#2c1011',
-      wordWrap: { width: bw - 48 }, lineSpacing: 6,
+      fontFamily: 'PokemonDP, monospace', fontSize: MobileInput.IS_MOBILE ? '28px' : '22px', color: '#2c1011',
+      wordWrap: { width: bw - 48 - (MobileInput.IS_MOBILE ? MobileInput.ACTION_INSET : 0) }, lineSpacing: 6,
     });
-    const promptStr = MobileInput.IS_MOBILE ? 'TAP \u25bc' : '\u25bc';
+    const promptStr = lineHint(true,false);
     const prompt = this.add.text(bw / 2 - 20, bh / 2 - 16, promptStr, {
       fontFamily: 'PokemonDP, monospace', fontSize: '20px', color: '#8b6b4d',
     }).setOrigin(1, 1);
+    bindLineHint(prompt,()=>this.dlgOpen ? lineHint(this.dlgTyping,
+      this.dlgQueue.length>0 || this.duelState==='dialogue', MobileInput.IS_MOBILE,
+      this.duelState==='battle' ? 'Fight' : 'Close') : undefined);
     this.dlgContainer.add([bg, s1, s2, s3, s4, this.dlgText, prompt]);
     this.dlgContainer.setVisible(false);
     this.tweens.add({
@@ -1175,10 +1190,10 @@ export default class Beach3Scene extends Phaser.Scene {
   private shoreAction(): ShoreInteraction | undefined {
     if (this.duelState==='dialogue' || this.duelState==='battle') return;
     if (this.duelState==='fighting' && Math.hypot(this.player.x-DUEL_X,this.player.y-DUEL_Y)<DUEL_APPROACH) {
-      return {id:'duel',anchor:this.duelContainer,verb:'Challenge',act:()=>this.startDuelDialogue()};
+      return {id:'duel',anchor:this.duelContainer,figures:[this.duelPirateA,this.duelPirateB],verb:'Challenge pirates',act:()=>this.startDuelDialogue()};
     }
     if (isInZone(this.player.x,this.player.y+16,this.tmx.fishing)) {
-      return {id:'fish',anchor:this.player,verb:'Cast',act:()=>{
+      return {id:'fish',anchor:this.player,figures:[this.player],verb:'Cast',act:()=>{
         if (!this.registry.get('hasRod')) this.openDialogue(['You need a fishing rod first!']);
         else this.startFishing();
       }};

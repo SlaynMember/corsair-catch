@@ -23,20 +23,36 @@ async function controls(page: Page, touch: boolean) {
   const measure = async (scene:string,id:string) => {
     const result = await page.evaluate(({scene,id})=>{
       const s=(window as any).game.scene.getScene(scene);
-      const target = id==='rope' ? s.groundItems.find((i:any)=>i.id===id).container
+      const target = ['wood','rope','bait','bottle'].includes(id) ? s.groundItems.find((i:any)=>i.id===id).container
         : id==='duel' ? s.duelContainer : id==='barnaby' ? s.uncleContainer : s.chestContainer;
       const hint=s.children.getByName('shore-prompt');
       const b=target.getBounds(), h=hint.getBounds(), cam=s.cameras.main;
+      if (id==='duel') {
+        const sprite=s.duelPirateA.getBounds();
+        b.y=sprite.y+sprite.height*4/32;
+        b.height=sprite.height*23/32;
+      } else if (id==='barnaby') {
+        const sprite=s.uncleSprite.getBounds();
+        b.y=sprite.y+sprite.height*3/32;
+        b.height=sprite.height*21/32;
+      }
       const side=h.top>=b.bottom?'below':'above';
       const gap=(side==='above'?b.y-h.bottom:h.top-b.bottom)*cam.zoom;
+      // At an edge the long bottle label slides horizontally to stay in view.
       const obscured=h.contains(s.player.x,s.player.y);
-      return {id:hint.getData('target'), text:hint.text, visible:hint.visible, gap,side,obscured,
+      const overlapsName=s.children.list.some((c:any)=>c.visible && c!==hint && c.text &&
+        c.getBounds().left < h.right && c.getBounds().right > h.left &&
+        c.getBounds().top < h.bottom && c.getBounds().bottom > h.top);
+      const crate=s.children.list.find((c:any)=>c.texture?.key==='env-crate-stack');
+      return {id:hint.getData('target'), text:hint.text, visible:hint.visible, gap,side,obscured,overlapsName,
+        behindCrate:id==='bottle' && (!crate || crate.depth>=target.depth),
         cssGap:gap*s.game.canvas.getBoundingClientRect().width/1280,
         centered:Math.abs(h.centerX-b.centerX)<1, inside:cam.worldView.contains(h.x,h.y) &&
           cam.worldView.contains(h.right,h.bottom)};
     },{scene,id});
     console.log(scene,JSON.stringify(result));
-    expect(result).toMatchObject({id,visible:true,centered:true,inside:true,obscured:false});
+    expect(result).toMatchObject({id,visible:true,inside:true,obscured:false,overlapsName:false,behindCrate:false});
+    if (id!=='bottle') expect(result.centered).toBe(true);
     if (id==='chest') expect(result.side).toBe('above');
     if (id==='duel') expect(result.side).toBe('below');
     expect(result.gap).toBeCloseTo(6,1);
@@ -113,7 +129,7 @@ for (const touch of [false,true]) test.describe(touch?'touch':'desktop',()=>{
     await page.waitForFunction(()=>(window as any).game.scene.getScene('Beach').player.x<452);
     if (touch) await end(); else await page.keyboard.up('a');
     await page.waitForTimeout(160);
-    expect(await measure('Beach','chest')).toBe(touch?'ACT  •  Open':'PRESS SPACE');
+    expect(await measure('Beach','chest')).toBe(touch?'ACT  •  Open chest':'SPACE  •  Open chest');
     await photo('open');
     await press('Space',1202,642);
     await page.waitForFunction(()=>(window as any).game.scene.getScene('Beach').starterPickerOpen);
@@ -128,23 +144,60 @@ for (const touch of [false,true]) test.describe(touch?'touch':'desktop',()=>{
   });
   for (const [scene,id,x,y] of [
     ['Beach2','barnaby',350,429],['Beach3','duel',590,300],['Beach','rope',670,384],
+    ['Beach','wood',365,380],['Beach','bait',548,348],['Beach','bottle',1126,350],
   ] as const) test(`Continue beside ${id} and use its action`,async({page})=>{
     await saved(page,scene,x,y);
     const {resume,measure,press,photo,check}=await controls(page,touch);
     await resume(scene);
-    await photo(id); await measure(scene,id);
+    await photo(id);
+    const text=await measure(scene,id);
+    if (scene==='Beach') expect(text).toContain('Pick up');
     expect(await page.evaluate(()=>!!(window as any).game.registry.get('lesson'))).toBe(false);
     await press('Space',1202,642);
     expect(await page.evaluate(({scene,id})=>{
       const s=(window as any).game.scene.getScene(scene);
       return [s.children.getByName('shore-prompt').visible,
-        id==='rope'?s.registry.get('collectedItems').includes('rope'):s.dlgOpen && (id!=='duel'||s.duelState==='dialogue')];
+        scene==='Beach'?s.registry.get('collectedItems').includes(id):s.dlgOpen && (id!=='duel'||s.duelState==='dialogue')];
     },{scene,id})).toEqual([false,true]);
+    await page.waitForFunction(key=>{
+      const s=(window as any).game.scene.getScene(key);
+      return s.dlgOpen && !s.dlgTyping && s.dlgContainer.getByName('line-hint')?.text.endsWith(s.dlgQueue.length?'Next':'Close');
+    },scene);
+    const line=await page.evaluate(key=>{
+      const s=(window as any).game.scene.getScene(key);
+      const hint=s.dlgContainer.getByName('line-hint');
+      const ok=s.mobileInput?.actionContainer?.getBounds();
+      const right=Math.max(s.dlgText.getBounds().right,hint.getBounds().right);
+      return [s.dlgFull,hint.text,ok ? ok.left-right : null];
+    },scene);
+    if (touch) expect(line[2]).toBeGreaterThanOrEqual(10);
+    expect(line[1]).toBe(`${touch?'Tap':'SPACE'}  •  ${scene==='Beach'?'Close':'Next'}`);
     if (id==='barnaby') {
       expect(await page.evaluate(()=>{
         const s=(window as any).game.scene.getScene('Beach2');
         return [s.dlgFull,s.registry.get('inventory')];
       })).toEqual(["*hic* ...oh! You've already got a rod!",{wood:3,rope:1}]);
+    }
+    await press('Space',610,452);
+    expect(await page.evaluate(({scene,old})=>{
+      const s=(window as any).game.scene.getScene(scene);
+      return scene==='Beach' ? !s.dlgOpen : s.dlgOpen && s.dlgFull!==old;
+    },{scene,old:line[0]})).toBe(true);
+    if (id==='duel') {
+      // Follow the two exchanges, including the pause between them.
+      for (const [i,end] of ['Next','Next','Next','Next','Next','Next','Fight'].entries()) {
+        await page.waitForFunction(({round,remaining})=>{
+          const s=(window as any).game.scene.getScene('Beach3');
+          return s.dlgOpen && s.duelState===round && s.dlgQueue.length===remaining && !!s.dlgFull;
+        },{round:i<4?'dialogue':'battle',remaining:i<4?3-i:6-i});
+        if (await page.evaluate(()=>(window as any).game.scene.getScene('Beach3').dlgTyping)) {
+          await press('Space',1202,642);
+        }
+        const hint=await page.evaluate(()=>(window as any).game.scene.getScene('Beach3').dlgContainer.getByName('line-hint').text);
+        expect(hint).toBe(`${touch?'Tap':'SPACE'}  •  ${end}`);
+        await press('Space',1202,642);
+      }
+      await page.waitForFunction(()=>(window as any).game.scene.isActive('Battle'));
     }
     check();
   });

@@ -1,7 +1,7 @@
 import { sparringCrab, reelRules, type Lesson } from '../systems/FirstVoyage';
 import { mountLesson, catchChoice } from '../ui/FirstVoyageUI';
 import { drawFleet, PAGES, PER_PAGE } from '../ui/FleetPanel';
-import { mountPrompt, type ShoreInteraction } from '../ui/ShorePrompt';
+import { bindLineHint, lineHint, mountPrompt, shoreName, shoalRings, markLoot, type ShoreInteraction } from '../ui/ShorePrompt';
 import { markGlint } from '../ui/Glint';
 import { mountLog } from './LogScene';
 import { catalog, glint, HOME, journal, pool, sight } from '../systems/Expedition';
@@ -167,7 +167,6 @@ export default class BeachScene extends Phaser.Scene {
   private readonly chestY    = 460;
   private chestGlow?:        Phaser.GameObjects.Ellipse;
   private sailHint?:         Phaser.GameObjects.Text;
-  private fishHint?:         Phaser.GameObjects.Text;
 
   // ── Fishing ─────────────────────────────────────────────────────────────
   private isFishing        = false;
@@ -353,7 +352,7 @@ export default class BeachScene extends Phaser.Scene {
       this.chestContainer.setVisible(false);
       if (this.chestGlow) { this.chestGlow.destroy(); this.chestGlow = undefined; }
       if (this.sailHint) this.sailHint.setVisible(true);
-      if (this.fishHint) this.fishHint.setVisible(true);
+
       if (!this.lesson) this.spawnEnemies();
     }
 
@@ -470,7 +469,8 @@ export default class BeachScene extends Phaser.Scene {
     watchPosition(this, this.player, () => this.playtime);
     const exploring = () => this.ready && !this.isFishing && !this.battlePending &&
       !this.invOpen && !this.teamOpen && !this.dlgOpen && !this.starterPickerOpen && !this.talkOpen && !this.shipOpen && !this.sailTransitioning && !this.isPickingUp;
-    mountPrompt(this, this.player, () => exploring() ? this.shoreAction() : undefined);
+    mountPrompt(this, this.player, () => exploring() ? this.shoreAction() : undefined,
+      () => [this.chestContainer,...this.groundItems.map(i=>i.container)]);
     if (this.lesson) mountLesson(this, exploring, () => this.leaveLesson());
     mountLog(this, HOME, exploring,
       () => {
@@ -665,11 +665,8 @@ export default class BeachScene extends Phaser.Scene {
       color: '#ffe066', stroke: '#2c1011', strokeThickness: 3,
     }).setOrigin(0.5).setDepth(6);
 
-    // Shoreline hint
-    this.fishHint = this.add.text(W / 2, WATER_TOP + 20, '\u25b2 FISH', {
-      fontFamily: 'PokemonDP, monospace', fontSize: '24px',
-      color: '#f1fffa', stroke: '#2c1011', strokeThickness: 3,
-    }).setOrigin(0.5).setDepth(6);
+    // Keep the starter's brighter casting rings unobstructed.
+    shoalRings(this, 810, WATER_TOP + 24);
 
     // Sand details (shells, pebbles, starfish, seaweed)
     this.drawSandDetails();
@@ -769,6 +766,7 @@ export default class BeachScene extends Phaser.Scene {
     }).setOrigin(0.5).setDepth(5);
 
     // Store label for pacing updates
+    shoreName(label);
     this.captainContainer.setData('label', label);
   }
 
@@ -985,6 +983,7 @@ export default class BeachScene extends Phaser.Scene {
     }
 
     // Pulsing glow to attract player (stored for cleanup)
+    markLoot(this.chestContainer);
     this.chestGlow = this.add.ellipse(cx, cy, 36, 16, 0xffe066, 0.3).setDepth(2);
     this.tweens.add({
       targets: this.chestGlow,
@@ -1209,9 +1208,8 @@ export default class BeachScene extends Phaser.Scene {
     // Keep wandering enemies out of the two playable exercises.
     if (!guided) this.spawnEnemies();
 
-    // Show SAIL + FISH hints now that starter is picked
+    // Restore the route hint after the starter choice.
     if (this.sailHint) this.sailHint.setVisible(true);
-    if (this.fishHint) this.fishHint.setVisible(true);
 
     saveFromScene(this, this.player, true, this.playtime);
 
@@ -1236,9 +1234,12 @@ export default class BeachScene extends Phaser.Scene {
       const glow = this.add.ellipse(0, 4, 38, 14, 0xffe066, 0.35);
 
       if (hasItemSprites && this.textures.exists(`item-${def.id}`)) {
-        const scale = def.id === 'bottle' ? 0.5 : 0.09;
+        const scale = def.id === 'bottle' ? 0.64 : 0.09;
         const icon = this.add.image(0, -4, `item-${def.id}`).setScale(scale);
-        if (def.id === 'bottle') icon.setAngle(90);
+        if (def.id === 'bottle') {
+          icon.setAngle(32);
+          container.add(this.add.circle(0,-4,18,0xffedbb).setStrokeStyle(2,0x402718));
+        }
         container.add([glow, icon]);
       } else {
         const xMark = this.add.text(0, 0, '✕', {
@@ -1261,6 +1262,7 @@ export default class BeachScene extends Phaser.Scene {
         delay: Math.random() * 400,
       });
 
+      markLoot(container);
       this.groundItems.push({ id: def.id, name: def.name, x: def.x, y: def.y, container, collected: false });
     });
   }
@@ -1303,6 +1305,7 @@ export default class BeachScene extends Phaser.Scene {
         stroke: '#000000',
         strokeThickness: 2,
       }).setOrigin(0.5);
+      shoreName(label);
       container.add([label]);
 
       const speed = def.spriteKey === 'jelly' ? 30 + Math.random() * 12
@@ -1346,16 +1349,17 @@ export default class BeachScene extends Phaser.Scene {
     addBorderStrips(this, this.dlgContainer, bw, bh);
 
     this.dlgText = this.add.text(-bw / 2 + 20, -bh / 2 + 16, '',
-      TEXT.body({ fontSize: '22px', wordWrap: { width: bw - 48 }, lineSpacing: 6 }),
+      TEXT.body({ fontSize: MobileInput.IS_MOBILE ? '28px' : '22px', wordWrap: { width: bw - 48 - (MobileInput.IS_MOBILE ? MobileInput.ACTION_INSET : 0) }, lineSpacing: 6 }),
     );
 
-    const promptStr = MobileInput.IS_MOBILE ? 'TAP \u25bc' : '\u25bc';
+    const promptStr = lineHint(true,false);
     const prompt = this.add.text(bw / 2 - 20, bh / 2 - 16, promptStr,
       TEXT.body({ fontSize: '20px', color: '#8b6b4d' }),
     ).setOrigin(1, 1);
 
     // bg is already in dlgContainer via position, add it + text + prompt
     this.dlgContainer.addAt(bg, 0);
+    bindLineHint(prompt,()=>this.dlgOpen ? lineHint(this.dlgTyping,this.dlgQueue.length>0) : undefined);
     this.dlgContainer.add([this.dlgText, prompt]);
     this.dlgContainer.setVisible(false);
 
@@ -1775,7 +1779,7 @@ export default class BeachScene extends Phaser.Scene {
       this.chestContainer.setVisible(false);
       if (this.chestGlow) { this.chestGlow.destroy(); this.chestGlow = undefined; }
       if (this.sailHint) this.sailHint.setVisible(true);
-      if (this.fishHint) this.fishHint.setVisible(true);
+
       if (!this.lesson) this.spawnEnemies();
     }
 
@@ -2202,26 +2206,26 @@ export default class BeachScene extends Phaser.Scene {
     const px=this.player.x, py=this.player.y+16;
     const chest=!this.starterPicked && this.chestContainer.visible;
     if (chest && Math.hypot(this.chestX-px,this.chestY-py)<50) {
-      return {id:'chest',anchor:this.chestContainer,verb:'Open',act:()=>this.showStarterPicker()};
+      return {id:'chest',anchor:this.chestContainer,verb:'Open chest',act:()=>this.showStarterPicker()};
     }
     const captain=this.captainContainer;
     if (this.lesson!=='fish' && Math.hypot(captain.x-px,captain.y-py)<50) {
-      return {id:'captain',anchor:captain,caption:captain.getData('label'),verb:this.lesson==='practice'?'Practice':'Talk',act:()=>this.talkToCaptain()};
+      return {id:'captain',anchor:captain,figures:[this.captainSprite],caption:captain.getData('label'),verb:this.lesson==='practice'?'Practice':'Talk',act:()=>this.talkToCaptain()};
     }
     for (const item of this.groundItems) {
       if (item.collected || Math.hypot(item.x-px,item.y-py)>=(item.isSign?40:50)) continue;
-      return { id:item.id,anchor:item.container,verb:item.isSign?'Read':item.name,
+      return { id:item.id,anchor:item.container,verb:item.isSign?'Read':'Pick up '+item.name,
         act:()=>item.isSign && item.signLines ? this.openDialogue(item.signLines) : this.collectItem(item) };
     }
     if (isInZone(px,py,this.tmx.fishing)) {
-      return {id:'fish',anchor:this.player,verb:'Cast',act:()=>{
+      return {id:'fish',anchor:this.player,figures:[this.player],verb:'Cast',act:()=>{
         this.ensureCrew();
         if (this.lesson==='practice') this.leaveLesson();
         if (!this.registry.get('hasRod')) this.openDialogue(['You need a fishing rod first!']);
         else this.startFishing();
       }};
     }
-    if (chest && !this.lesson) return {id:'chest',anchor:this.chestContainer,verb:'Open'};
+    if (chest && !this.lesson) return {id:'chest',anchor:this.chestContainer,verb:'Open chest'};
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -3158,7 +3162,9 @@ export default class BeachScene extends Phaser.Scene {
     if (this.groundItems) {
       for (const item of this.groundItems) {
         if (!item.collected) {
-          item.container.setDepth(4 + item.y * 0.001);
+          // The bottle rests on the crate stack. Its pickup point stays
+          // in reach from both open sides, including old saved positions.
+          item.container.setDepth(item.id==='bottle' ? 4.42 : 4 + item.y * 0.001);
         }
       }
     }
