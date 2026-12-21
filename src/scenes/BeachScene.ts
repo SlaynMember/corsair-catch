@@ -1,10 +1,13 @@
+import { markGlint } from '../ui/Glint';
+import { mountLog } from './LogScene';
+import { catalog, glint, HOME, journal, pool, sight } from '../systems/Expedition';
 import { bindCoast } from '../systems/Coast';
 import { watchPosition } from '../systems/SaveSystem';
 import { playSfx, warmAudio } from '../systems/Audio';
 import { beachMap, queueBeach, queueShips } from '../systems/GameAssets';
 import { FishInstance, FISH_SPECIES } from '../data/fish-db';
 import { FISH_SPRITE_DB, FishSpriteData } from '../data/fish-sprite-db';
-import { FISHING_ZONES, rollFishFromZone } from '../data/fishing-zones';
+import { rollFishFromZone } from '../data/fishing-zones';
 import { loadGame, saveFromScene, startAutoSave, deleteSave, SaveData } from '../systems/SaveSystem';
 import { SHIPS, ShipBlueprint } from '../data/ship-db';
 import { BEACH_ENEMIES } from '../data/beach-enemies';
@@ -120,6 +123,7 @@ export default class BeachScene extends Phaser.Scene {
 
   // ── Crabs ────────────────────────────────────────────────────────────────
   private enemies: BeachEnemy[] = [];
+  private glintHook = false;
   private ready = false;
   private battlePending = false;
 
@@ -450,6 +454,13 @@ export default class BeachScene extends Phaser.Scene {
     bindCoast(this, this.player, this.tmx, { x:spawnX, y:460 });
     this.shadow?.setPosition(this.player.x, this.player.y + 16);
     watchPosition(this, this.player, () => this.playtime);
+    mountLog(this, HOME, () => this.ready && !this.isFishing && !this.battlePending &&
+      !this.invOpen && !this.teamOpen && !this.dlgOpen && !this.starterPickerOpen && !this.talkOpen && !this.shipOpen && !this.sailTransitioning && !this.isPickingUp,
+      () => {
+        this.player.setVelocity(0,0);
+        this.mobileInput?.setEnabled(false);
+        this.events.once('resume',()=>this.mobileInput?.setEnabled(true));
+      });
     this.ready = true;
 
     // Show whiteout recovery dialogue
@@ -2698,7 +2709,7 @@ export default class BeachScene extends Phaser.Scene {
     this.mobileInput?.showContextButtons('fishing');
 
     // Pick a fish from the dock fishing zone (weighted random)
-    const roll = rollFishFromZone(FISHING_ZONES.dock);
+    const roll = rollFishFromZone(pool(HOME, journal(this.registry)));
     this.hookedFish = FISH_SPRITE_DB.find(f => f.textureKey === roll.textureKey)
       ?? FISH_SPRITE_DB.filter(f => f.evolutionStage <= 2)[0];
     this.fishingRolledLevel = roll.level;
@@ -2764,6 +2775,8 @@ export default class BeachScene extends Phaser.Scene {
 
       if (this.fishingTimer >= this.fishingBiteTime) {
         this.fishingPhase = 'bite';
+        this.glintHook = glint(false);
+        if (this.hookedFish) sight(journal(this.registry), HOME, this.hookedFish.textureKey);
         this.fishingTimer = 0;
         this.fishingText.setText('!! BITE !!');
 
@@ -2859,6 +2872,8 @@ export default class BeachScene extends Phaser.Scene {
 
   private addCaughtFish(fishData: FishSpriteData) {
     const party = (this.registry.get('party') as FishInstance[]) || [];
+    catalog(journal(this.registry), HOME, {speciesId:fishData.textureKey,level:this.fishingRolledLevel,glint:this.glintHook},party);
+    this.registry.inc('fishCaughtTotal',1);
     if (party.length >= 6) {
       this.openDialogue([`${fishData.name} was caught!`, 'But your party is full...', 'It swam away.']);
       return;
@@ -2867,6 +2882,7 @@ export default class BeachScene extends Phaser.Scene {
     const level = this.fishingRolledLevel;
     const newFish: FishInstance = {
       uid: `fish_${Date.now()}`,
+      glint: this.glintHook,
       speciesId: fishData.textureKey, // use texture key as species ID for sprite lookup
       nickname: fishData.name,
       level,
@@ -2884,7 +2900,6 @@ export default class BeachScene extends Phaser.Scene {
 
     party.push(newFish);
     this.registry.set('party', party);
-    this.registry.inc('fishCaughtTotal', 1);
     saveFromScene(this, this.player, true, this.playtime);
     this.showCatchOverlay(fishData, level);
   }
@@ -2901,7 +2916,7 @@ export default class BeachScene extends Phaser.Scene {
     // Wood panel
     const pw = 380, ph = 300;
     const { container: panel } = createWoodPanel(this, 0, 0, pw, ph);
-    addPanelHeader(this, panel, pw, ph, 'CAUGHT!', { fontSize: '28px' });
+    addPanelHeader(this, panel, pw, ph, this.glintHook ? 'GLINT!' : 'CAUGHT!', { fontSize: '28px' });
     const hint = MobileInput.IS_MOBILE ? 'TAP to continue' : '[SPACE] continue';
     addPanelFooter(this, panel, pw, ph, hint);
     addCornerRivets(this, panel, pw, ph);
@@ -2912,6 +2927,7 @@ export default class BeachScene extends Phaser.Scene {
     if (this.textures.exists(texKey)) {
       const img = this.add.image(0, -40, texKey).setDisplaySize(96, 84);
       container.add(img);
+      if (this.glintHook) markGlint(this,img,container);
       // Gentle bob animation
       this.tweens.add({ targets: img, y: -46, duration: 800, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
     }
@@ -2969,6 +2985,7 @@ export default class BeachScene extends Phaser.Scene {
 
     const wildFish: FishInstance = {
       uid: `wild_${Date.now()}`,
+      glint: this.glintHook,
       speciesId: fishData.textureKey,
       nickname: fishData.name,
       level,

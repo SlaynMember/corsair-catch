@@ -1,3 +1,4 @@
+import { chart, journal, SHOAL } from '../systems/Expedition';
 import { watchPosition } from '../systems/SaveSystem';
 import { makeInteractive } from '../ui/UIFactory';
 import { CREST, REEF } from '../data/storm-reef';
@@ -73,6 +74,11 @@ interface IslandDef {
   //   Treasure Cove: rare fish (depthwalker, abyssal_fang, blazefin), treasure chest loot
   //   Storm Reef:    zone_storm fish (volt_eel, galecutter, tempestfang), The Dread Corsair
 }
+
+const HIDDEN: IslandDef = {
+  name: SHOAL, wx:2150, wy:2150, radius:100, shape:'crescent', dockSide:'west',
+  color:0x80fcd2, difficulty:5, description:'Lantern fish rise through the still water.',
+};
 
 const ISLANDS: IslandDef[] = [
   {
@@ -217,9 +223,13 @@ export default class SailingScene extends Phaser.Scene {
     this.load.image(`ship-${index}`, `/sprites/ships/ship-${index}.png`);
   }
 
+  private islands: IslandDef[] = ISLANDS;
+
   create(data?: { shipId?: number; fromReef?: boolean }) {
     this.ready = false;
     this.transitioning = false;
+    const unlocked=chart(journal(this.registry),this.registry.get('party') ?? []);
+    this.islands = unlocked ? [...ISLANDS,HIDDEN] : ISLANDS;
 
     // Clean up tweens/timers on scene shutdown to prevent orphaned callbacks
     this.events.once('shutdown', () => {
@@ -251,29 +261,30 @@ export default class SailingScene extends Phaser.Scene {
     this.islandNameLabels = [];
     this.islandDiffLabels = [];
     this.palmTreeObjects = [];
-    for (const isl of ISLANDS) {
+    for (const isl of this.islands) {
       this.drawIsland(isl);
     }
 
     // ── Ship sprite ───────────────────────────────────────────────────────
     const sprIdx = String(this.shipData.spriteIndex).padStart(2, '0');
     const texKey = `ship-${sprIdx}`;
-    const reef = ISLANDS.find(isl => isl.name === REEF);
+    const reef = this.islands.find(isl => isl.name === REEF);
     const resume = this.registry.get('_resumePoint');
     this.registry.remove('_resumePoint');
-    this.destination = (resume && ISLANDS.find(i => i.name === resume.course)) || (data?.fromReef ? ISLANDS[0] : reef);
+    this.destination = (resume && this.islands.find(i => i.name === resume.course)) || (data?.fromReef ? this.islands[0] : reef);
+    if (unlocked && !resume && data?.fromReef && this.registry.get('port') !== SHOAL) this.destination = HIDDEN;
     this.registry.set('course', this.destination.name);
     this.currentDir = data?.fromReef ? 'south' : 'north';
     this.target = this.getDockTip(this.destination);
     this.berthMarker = this.add.circle(this.target.x, this.target.y, DOCK_PROXIMITY, GOLD, .08)
       .setStrokeStyle(4, GOLD, .85).setDepth(8);
     this.tweens.add({ targets: this.berthMarker, alpha: .5, yoyo:true, repeat:-1, duration:850 });
-    const origin = data?.fromReef ? ISLANDS.find(i => i.name === this.registry.get('port')) ?? reef : ISLANDS[0];
+    const origin = data?.fromReef ? this.islands.find(i => i.name === this.registry.get('port')) ?? reef : this.islands[0];
     const berth = this.getDockTip(origin);
     const offshore = data?.fromReef ? 35 : 0;
     const safe = resume && Number.isFinite(resume.x) && Number.isFinite(resume.y) &&
       resume.x >= 32 && resume.x <= WORLD_W - 32 && resume.y >= 32 && resume.y <= WORLD_H - 32 &&
-      ISLANDS.every(i => Math.hypot(Math.max(0, Math.abs(i.wx-resume.x)-32),
+      this.islands.every(i => Math.hypot(Math.max(0, Math.abs(i.wx-resume.x)-32),
         Math.max(0, Math.abs(i.wy-resume.y)-32)) >= i.radius*.75);
     this.ship = this.physics.add.sprite(
       safe ? resume.x : berth.x + offshore * Math.sign(berth.x-origin.wx),
@@ -788,7 +799,7 @@ export default class SailingScene extends Phaser.Scene {
   // ── Get dock tip position (where the ship should approach) ──────────────
   private cycleCourse() {
     if (!this.ready || this.transitioning) return;
-    this.destination = ISLANDS[(ISLANDS.indexOf(this.destination)+1) % ISLANDS.length];
+    this.destination = this.islands[(this.islands.indexOf(this.destination)+1) % this.islands.length];
     this.target = this.getDockTip(this.destination);
     this.registry.set('course', this.destination.name);
     this.courseRing?.setPosition(W-MAP_SIZE-MAP_PAD+this.target.x/WORLD_W*MAP_SIZE,
@@ -922,7 +933,7 @@ export default class SailingScene extends Phaser.Scene {
 
     // Island dots (sized by island radius)
     this.minimapIslandDots = [];
-    for (const isl of ISLANDS) {
+    for (const isl of this.islands) {
       const dotX = mx + (isl.wx / WORLD_W) * MAP_SIZE;
       const dotY = my + (isl.wy / WORLD_H) * MAP_SIZE;
       const dotR = Math.max(3, (isl.radius / WORLD_W) * MAP_SIZE * 1.5);
@@ -1054,7 +1065,7 @@ export default class SailingScene extends Phaser.Scene {
     let closestIsland: IslandDef | null = null;
     let closestDist = Infinity;
 
-    for (const isl of ISLANDS) {
+    for (const isl of this.islands) {
       const tip = this.getDockTip(isl);
       const dist = Phaser.Math.Distance.Between(this.ship.x, this.ship.y, tip.x, tip.y);
       if (dist < DOCK_PROXIMITY && dist < closestDist) {

@@ -1,3 +1,4 @@
+import LogScene from './scenes/LogScene';
 import Phaser from 'phaser';
 import MobileInput from './systems/MobileInput';
 import PreloadScene from './scenes/PreloadScene';
@@ -25,7 +26,7 @@ const config: Phaser.Types.Core.GameConfig = {
       debug: false,
     },
   },
-  scene: [PreloadScene, BootScene, MainMenuScene, BeachScene, BattleScene, SailingScene, StormReefScene, Beach2Scene, Beach3Scene, PauseMenuScene],
+  scene: [PreloadScene, BootScene, MainMenuScene, BeachScene, BattleScene, SailingScene, StormReefScene, Beach2Scene, Beach3Scene, PauseMenuScene, LogScene],
   render: {
     pixelArt: true,
     roundPixels: true,

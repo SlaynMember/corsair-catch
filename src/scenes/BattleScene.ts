@@ -1,3 +1,5 @@
+import { markGlint } from '../ui/Glint';
+import { adjustDamage, bond, catalog, chart, coast, journal, kind, MASTER, practice, ROLES, train } from '../systems/Expedition';
 import { playSfx, warmAudio } from '../systems/Audio';
 import { queueBattle } from '../systems/GameAssets';
 import { FishInstance, FISH_SPECIES } from '../data/fish-db';
@@ -76,6 +78,8 @@ export default class BattleScene extends Phaser.Scene {
   private enemyName!:   string;
   private enemyParty!:  FishInstance[];
   private enemyPartyIndex = 0;
+  private wards = new Set<string>();
+  private refreshMoves=false;
   private returnScene!: string;
   private phase: BattlePhase = 'player_pick';
   private isBoss = false;
@@ -159,6 +163,8 @@ export default class BattleScene extends Phaser.Scene {
     this.enemyName   = data.enemyName   ?? 'Enemy';
     this.enemyParty  = data.enemyParty  ?? [];
     this.enemyPartyIndex = 0;
+    this.wards.clear();
+    this.refreshMoves=false;
     this.returnScene = data.returnScene ?? 'Beach';
     this.isWildFish     = data.isWildFish ?? false;
     this.isBoss         = data.isBoss ?? false;
@@ -545,10 +551,18 @@ export default class BattleScene extends Phaser.Scene {
       this.playerStatus   = statusTxt;
       this.playerStatusBadge = statusBadge;
     }
+    if (!isEnemy) {
+      const t=train(journal(this.registry),fish);
+      card.add(this.add.text(43,1,`${ROLES[t.role]}${t.bond>=2 ? '  ✦' : ''}`,{
+        fontFamily:'PokemonDP',fontSize:'22px',color:'#193843',
+      }).setOrigin(.5).setDepth(9));
+    }
+
   }
 
   // ─── Move buttons ─────────────────────────────────────────────────────────
   private buildMoveButtons() {
+    this.refreshMoves=false;
     this.cursorIndicator?.destroy();
     this.catchGlowTween?.stop();
     this.catchButton?.destroy();
@@ -599,16 +613,14 @@ export default class BattleScene extends Phaser.Scene {
         strokeThickness: 2,
       }).setOrigin(1, 0);
 
-      // Category label — more visible
-      const catLabel = move.category === 'physical' ? 'PHY' :
-                       move.category === 'special'  ? 'SPC' : 'STS';
-      const catTxt = this.add.text(-114, 2, catLabel, {
-        fontFamily: 'PokemonDP, monospace',
-        fontSize:   '18px',
-        color:      '#ffffff',
-        stroke:     '#000000',
-        strokeThickness: 2,
-      }).setAlpha(0.8);
+      const multi=getTypeEffectiveness(move.type,kind(this.state.enemyFish));
+      const cat=move.category==='physical' ? 'PHY' : move.category==='special' ? 'SPC' : 'STS';
+      const catTxt = this.add.text(-114, 1, `${cat} · ${move.type} ×${multi}`, {
+        fontFamily: 'PokemonDP, monospace', fontSize:'20px',
+        color: multi>1 ? '#a6ffb5' : multi<1 ? '#ffc68e' : '#ffffff',
+        stroke:'#081126',strokeThickness:3,
+      });
+      if (catTxt.width>160) catTxt.setScale(160/catTxt.width,1);
 
       // Power display
       const pwrTxt = this.add.text(114, 2, `PWR ${move.power}`, {
@@ -1448,6 +1460,7 @@ export default class BattleScene extends Phaser.Scene {
       img.setDisplaySize(tw * scale, th * scale);
       if (!facingLeft) img.setFlipX(true);
       container.add([img]);
+      if (fish.glint) markGlint(this,img,container);
 
       // Idle bob — gentle float up/down like swimming in place
       this.tweens.add({
@@ -1571,11 +1584,15 @@ export default class BattleScene extends Phaser.Scene {
     if (!this.fishSpriteData) return;
     const party = (this.registry.get('party') as FishInstance[]) || [];
 
+    const enemy=this.state.enemyFish;
+    const book=journal(this.registry);
+    catalog(book,coast(this.returnScene),enemy,party);
+    this.registry.inc('fishCaughtTotal',1);
     if (party.length < 6) {
-      const enemy = this.state.enemyFish;
       // Use numeric speciesId from enemy fish (not textureKey string)
       const caughtFish: FishInstance = {
         uid: `caught_${Date.now()}`,
+        glint: enemy.glint,
         speciesId: enemy.speciesId,
         nickname: this.fishSpriteData.name,
         level: enemy.level,
@@ -1587,7 +1604,7 @@ export default class BattleScene extends Phaser.Scene {
       };
       party.push(caughtFish);
       this.registry.set('party', party);
-      this.registry.inc('fishCaughtTotal', 1);
+      train(book,caughtFish).bond=1;
       this.qLog(`${this.fishSpriteData.name} joined your crew! (${party.length}/6)`);
     } else {
       this.qLog('Your party is full! It swam away...');
@@ -1634,7 +1651,15 @@ export default class BattleScene extends Phaser.Scene {
       this.qLog('But it missed!');
     } else {
       if (effLabel) this.qLog(effLabel);
-      this.state.enemyFish.currentHp = Math.max(0, this.state.enemyFish.currentHp - damage);
+      const member=this.state.playerFish;
+      const book=journal(this.registry);
+      const hit=adjustDamage(damage,train(book,member),true);
+      this.state.enemyFish.currentHp = Math.max(0, this.state.enemyFish.currentHp - hit);
+      if (move.power>0 && practice(book,member)) {
+        this.state.movePP[MASTER]=MOVES[MASTER].pp;
+        this.refreshMoves=true;
+        this.qLog(`${this.fishDisplayName(member)} mastered Breaker Cut!`);
+      }
       this.tryApplyStatus(move, this.state.enemyFish, 'enemy');
     }
 
@@ -1685,7 +1710,13 @@ export default class BattleScene extends Phaser.Scene {
       this.qLog('But it missed!');
     } else {
       if (effLabel) this.qLog(effLabel);
-      player.currentHp = Math.max(0, player.currentHp - damage);
+      const t=train(journal(this.registry),player);
+      const ward=t.bond>=2 && !this.wards.has(player.uid);
+      if (ward) {
+        this.wards.add(player.uid);
+        this.qLog('Bond shield halved the hit!');
+      }
+      player.currentHp = Math.max(0, player.currentHp - adjustDamage(damage,t,false,ward));
       this.tryApplyStatus(move, player, 'player');
     }
 
@@ -1797,6 +1828,7 @@ export default class BattleScene extends Phaser.Scene {
     this.enemyPartyIndex = index;
     const nextFish = { ...this.enemyParty[index] };
     this.state.enemyFish = nextFish;
+    this.refreshMoves=true;
     this.buildHpCard(true);
     this.state.enemyStatus = 'none';
 
@@ -2008,6 +2040,11 @@ export default class BattleScene extends Phaser.Scene {
     // Persist full fish state back to registry
     const party = this.registry.get('party') as FishInstance[];
     this.syncActiveToParty(party);
+    if (won) {
+      const book=journal(this.registry);
+      bond(book,party[this.activeFishIndex]);
+      chart(book,party);
+    }
 
     if (!won) {
       // Whiteout: heal all fish to 50% HP so player can keep playing
@@ -2172,6 +2209,11 @@ export default class BattleScene extends Phaser.Scene {
   }
 
   private setButtonsEnabled(on: boolean) {
+    if (on && this.refreshMoves) {
+      for (const button of this.moveButtons) button.destroy();
+      this.menuCursor=0;
+      this.buildMoveButtons();
+    }
     for (const btn of this.moveButtons) {
       const bg = btn.getAt(1) as Phaser.GameObjects.Rectangle;
       bg.setAlpha(on ? 1.0 : 0.45);

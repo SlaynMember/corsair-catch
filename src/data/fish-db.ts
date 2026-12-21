@@ -45,6 +45,7 @@ export interface FishSpecies {
 }
 
 export interface FishInstance {
+  glint?: boolean;
   uid: string;
   speciesId: string | number;
   nickname?: string;

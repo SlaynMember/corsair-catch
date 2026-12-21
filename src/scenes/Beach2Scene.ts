@@ -1,12 +1,14 @@
+import { mountLog } from './LogScene';
+import { catalog, glint, EAST, journal, pool, sight } from '../systems/Expedition';
 import { makeInteractive } from '../ui/UIFactory';
 import { bindCoast } from '../systems/Coast';
-import { watchPosition } from '../systems/SaveSystem';
+import { saveFromScene, watchPosition } from '../systems/SaveSystem';
 import { playSfx, warmAudio } from '../systems/Audio';
 import { beachMap, queueBeach } from '../systems/GameAssets';
 import { BEACH_ENEMIES, BeachEnemyDef, rollBeach2Enemy } from '../data/beach-enemies';
 import { FishInstance, FISH_SPECIES } from '../data/fish-db';
 import { FISH_SPRITE_DB, FishSpriteData } from '../data/fish-sprite-db';
-import { FISHING_ZONES, rollFishFromZone } from '../data/fishing-zones';
+import { rollFishFromZone } from '../data/fishing-zones';
 import MobileInput from '../systems/MobileInput';
 import HUDManager from '../systems/HUDManager';
 import { TMXMapData, TMXRect, computeBoundingRect, isInZone, findTransition } from '../systems/TMXLoader';
@@ -51,6 +53,7 @@ export default class Beach2Scene extends Phaser.Scene {
   private enemies: Beach2Enemy[] = [];
   private battlePending = false;
 
+  private glintHook = false;
   private ready = false;
 
   // ── Player ───────────────────────────────────────────────────────────────
@@ -271,6 +274,13 @@ export default class Beach2Scene extends Phaser.Scene {
     bindCoast(this, this.player, this.tmx, { x:spawnX, y:spawnY });
     this.shadow?.setPosition(this.player.x, this.player.y + 16);
     watchPosition(this, this.player);
+    mountLog(this, EAST, () => this.ready && !this.isFishing && !this.battlePending &&
+      !this.invOpen && !this.teamOpen && !this.dlgOpen && !this.sceneTransitioning,
+      () => {
+        this.player.setVelocity(0,0);
+        this.mobileInput?.setEnabled(false);
+        this.events.once('resume',()=>this.mobileInput?.setEnabled(true));
+      });
     this.ready = true;
   }
 
@@ -499,7 +509,7 @@ export default class Beach2Scene extends Phaser.Scene {
     this.isFishing = true;
     this.player.setVelocity(0, 0);
 
-    const roll = rollFishFromZone(FISHING_ZONES.deep_water);
+    const roll = rollFishFromZone(pool(EAST, journal(this.registry)));
     this.hookedFish = FISH_SPRITE_DB.find(f => f.textureKey === roll.textureKey)
       ?? FISH_SPRITE_DB.filter(f => f.evolutionStage <= 2)[0];
     this.fishingRolledLevel = roll.level;
@@ -563,6 +573,8 @@ export default class Beach2Scene extends Phaser.Scene {
       this.fishingText.setText(`Waiting${dots}`);
       if (this.fishingTimer >= this.fishingBiteTime) {
         this.fishingPhase = 'bite';
+        this.glintHook = glint(false);
+        if (this.hookedFish) sight(journal(this.registry), EAST, this.hookedFish.textureKey);
         // Swap to reel sprite on bite
         if (this.textures.exists('pirate-fish-east-1')) {
           this.player.setTexture('pirate-fish-east-1');
@@ -641,6 +653,8 @@ export default class Beach2Scene extends Phaser.Scene {
 
   private addCaughtFish(fishData: FishSpriteData) {
     const party = (this.registry.get('party') as FishInstance[]) || [];
+    catalog(journal(this.registry), EAST, {speciesId:fishData.textureKey,level:this.fishingRolledLevel,glint:this.glintHook},party);
+    this.registry.inc('fishCaughtTotal',1);
     if (party.length >= 6) {
       this.openDialogue([`${fishData.name} was caught!`, 'But your party is full...', 'It swam away.']);
       return;
@@ -648,6 +662,7 @@ export default class Beach2Scene extends Phaser.Scene {
     const level = this.fishingRolledLevel;
     const newFish: FishInstance = {
       uid: `fish_${Date.now()}`,
+      glint: this.glintHook,
       speciesId: fishData.textureKey,
       nickname: fishData.name,
       level, xp: 0,
@@ -662,13 +677,15 @@ export default class Beach2Scene extends Phaser.Scene {
     };
     party.push(newFish);
     this.registry.set('party', party);
-    this.openDialogue([`${fishData.name} joined your crew!`, `Party: ${party.length}/6`]);
+    saveFromScene(this,this.player,true,this.registry.get('playtime') ?? 0);
+    this.openDialogue([`${this.glintHook ? 'Glint ' : ''}${fishData.name} joined your crew!`, `Party: ${party.length}/6`]);
   }
 
   private triggerFishBattle(fishData: FishSpriteData) {
     const level = this.fishingRolledLevel;
     const wildFish: FishInstance = {
       uid: `wild_${Date.now()}`,
+      glint: this.glintHook,
       speciesId: fishData.textureKey,
       nickname: fishData.name,
       level, xp: 0,

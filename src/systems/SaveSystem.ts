@@ -1,8 +1,10 @@
+import { type Expedition, journal, migrate } from './Expedition';
 import { FishInstance } from '../data/fish-db';
 
 // ── Save Data Interface ────────────────────────────────────────────────────────
 type Location = 'Beach' | 'Beach2' | 'Beach3' | 'Sailing' | 'StormReef';
 export interface SaveData {
+  expedition?: Expedition;
   position?: { scene: Location; x: number; y: number; port?: string; course?: string };
   playerX: number;
   playerY: number;
@@ -78,7 +80,7 @@ export function deleteSave(): void {
 // Clear only run state. Preferences and already loaded maps belong to the game.
 export function resetVoyage(registry: Phaser.Data.DataManager) {
   for (const key of ['party', 'inventory', '_pendingSave', 'collectedItems', 'hasRod',
-    'tutorialComplete', 'selectedShip', 'fishCaughtTotal', 'stormReef', 'playtime', 'port', 'course', '_resumePoint']) {
+    'tutorialComplete', 'selectedShip', 'fishCaughtTotal', 'stormReef', 'playtime', 'port', 'course', '_resumePoint', 'expedition']) {
     registry.remove(key);
   }
   registry.set('starterPicked', false);
@@ -99,6 +101,7 @@ export function saveFromScene(scene: Phaser.Scene, player: { x: number; y: numbe
     // Older clients only understand Home coordinates.
     playerX: here === 'Beach' ? player.x : 62,
     playerY: here === 'Beach' ? player.y : 460,
+    expedition: journal(scene.registry),
     position: { scene:here, x:player.x, y:player.y, port:scene.registry.get('port'), course:scene.registry.get('course') },
     party,
     inventory,
@@ -142,6 +145,7 @@ export function restoreVoyage(registry: Phaser.Data.DataManager, save: SaveData)
   resetVoyage(registry);
   const destination = save.starterChosen ? save.position?.scene ?? 'Beach' : 'Beach';
   registry.set('party', save.party);
+  registry.set('expedition', migrate(save.expedition, save.party));
   registry.set('inventory', save.inventory ?? {});
   registry.set('collectedItems', save.collectedItems ?? []);
   registry.set('selectedShip', save.selectedShip ?? 0);

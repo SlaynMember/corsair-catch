@@ -1,5 +1,5 @@
 import { parseTMX, type TMXMapData } from './TMXLoader';
-import { FISHING_ZONES } from '../data/fishing-zones';
+import { EAST, HOME, WEST, waters } from './Expedition';
 import { FISH_SPECIES, type FishInstance } from '../data/fish-db';
 
 import fallback from '../data/coast-backup.json';
@@ -41,7 +41,7 @@ export function queueBeach(scene: Phaser.Scene, id: Beach, party: FishInstance[]
   if (!scene.cache.text.exists(map)) load.text(map, `/maps/beach${id}bounds.tmx`, { responseType: 'text', timeout: 8000 });
   const suffix = id === 1 ? '' : id;
   load.image(`bg-beach${suffix}`, `/backgrounds/beach${suffix}-bg.png`);
-  const pool = FISHING_ZONES[id === 1 ? 'dock' : 'deep_water'].fishPool;
+  const pool = waters[id===1 ? HOME : id===2 ? EAST : WEST];
   const keys = pool.map(entry => entry.textureKey);
   if (id === 1) keys.push('fish-1-04', 'fish-1-05', 'fish-1-08');
   queueFish(scene, keys, party);

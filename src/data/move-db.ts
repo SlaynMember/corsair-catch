@@ -21,6 +21,10 @@ export interface Move {
 }
 
 export const MOVES: Record<string, Move> = {
+  breaker_cut: {
+    id: 'breaker_cut', name: 'Breaker Cut', type: FishType.NORMAL, category: 'physical',
+    power: 84, accuracy: 100, pp: 8, description: 'A practiced cut through the crest of a wave.',
+  },
   struggle: {
     id: 'struggle',
     name: 'Struggle',

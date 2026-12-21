@@ -1,5 +1,13 @@
 # GSD State
 
+## Crew expeditions
+
+- `codex/crew-expeditions` follows `c374e50`. [Crew draft](https://6b28b9bd75a0ace4dd1fe55a--corsair-catch-demo.netlify.app/) is separate from the map draft. Keep production unchanged.
+- Open LOG or L on a shore or pier. Field log records bites and catches across eight habitats. Two tide visitors alternate per habitat. Rig a lure, wait for the tide, and watch for an optional gold survey window on island casts. Glints appear in the log, crew and battles.
+- Crew lets you make a lead and choose a role. Three successful damaging moves teach Breaker Cut. A displaced fourth move can be exchanged. A two-point bond shields the first hit. The battle menu previews type multipliers.
+- Win at Coral Atoll or Skull Island with a bonded companion to reveal Lantern Shoal. Check Charts in the log. The Dread Corsair and Storm Crest remain separate.
+- Run `npx playwright test e2e/expedition.spec.ts --workers=1` for fresh keyboard and touch trips, plus a saved two-member crew that swaps mid-fight on Skull Island. The survey, damage, accuracy and enemy choices use ordinary rolls. `tests/expedition.test.ts` covers migration, all habitats and the numeric effects and thresholds.
+
 ## Chart repairs for review
 
 - `codex/chart-repairs` from `63ee7b5`. Keep this checkpoint separate from the subsequent crew work. No default branch or production change.
