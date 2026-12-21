@@ -79,7 +79,9 @@ export function addBattleXP(
     const currentSpecies = findCurrentSpecies(fish, species);
     if (currentSpecies) {
       const oldMaxHp = fish.maxHp;
-      fish.maxHp = calcStat(currentSpecies.baseStats.hp, fish.iv.hp, fish.level, true);
+      // Existing saves can have a higher starter HP than the formula.
+      // Leveling up must never take health away or faint the active fish.
+      fish.maxHp = Math.max(oldMaxHp, calcStat(currentSpecies.baseStats.hp, fish.iv.hp, fish.level, true));
       // Heal by the HP gained from leveling
       const hpGain = fish.maxHp - oldMaxHp;
       fish.currentHp = Math.min(fish.maxHp, fish.currentHp + hpGain);

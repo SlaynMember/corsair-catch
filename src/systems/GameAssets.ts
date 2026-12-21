@@ -98,6 +98,7 @@ export function queueBeach(scene: Phaser.Scene, id: Beach, party: FishInstance[]
     }
   }
   if (id === 1) {
+    load.svg('storm-crest', '/sprites/items/storm-crest.svg');
     // Gull walk animation (scary waddle — east, south, west × 8 frames)
     ['east', 'south', 'west'].forEach(dir => {
       for (let i = 0; i < 8; i++) {
@@ -118,8 +119,6 @@ export function queueBeach(scene: Phaser.Scene, id: Beach, party: FishInstance[]
       }
     });
 
-    load.image('portrait-pirate', '/sprites/portraits/pirate-talk.png');
-    load.image('portrait-crab-man', '/sprites/portraits/crab-man-talk.png');
     return;
   }
   // Hermit walk (east, west × 8 frames) + angry idle (south × 7 frames)
@@ -226,7 +225,7 @@ export function queueShips(load: Phaser.Loader.LoaderPlugin) {
   }
 }
 
-function queuePlayer(load: Phaser.Loader.LoaderPlugin) {
+export function queuePlayer(load: Phaser.Loader.LoaderPlugin) {
   // Idle animations (breathing-idle) — no north direction
   // Skip east run frames — already loaded by PreloadScene
   const idleDirections = ['east', 'north-east', 'north-west', 'south-east', 'south-west', 'south', 'west'];

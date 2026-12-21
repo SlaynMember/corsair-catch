@@ -36,7 +36,9 @@ export default class HUDManager {
     const W = scene.scale.width;
     const hudDepth = 20;
     const isMobile = MobileInput.IS_MOBILE;
-    const btnSize = isMobile ? 64 : 44;
+    const btnSize = isMobile ? 72 : 44;
+    const labelY = btnSize / 2 + (isMobile ? 18 : 14);
+    const hint = TEXT.hint({ fontSize: isMobile ? '25px' : '19px', strokeThickness: 4 });
     const pad = 14;
     const topY = 22;
     const rightX = W - pad;
@@ -56,7 +58,7 @@ export default class HUDManager {
     bagIcon.fillRoundedRect(-11 * bs, -8 * bs, 22 * bs, 8 * bs, 2);
     bagIcon.fillStyle(UI.GOLD);
     bagIcon.fillRect(-3 * bs, -4 * bs, 6 * bs, 4 * bs);
-    const bagHint = scene.add.text(0, btnSize / 2 + 8, 'BAG', TEXT.hint({ fontSize: '10px' })).setOrigin(0.5);
+    const bagHint = scene.add.text(0, labelY, 'BAG', hint).setOrigin(0.5);
     bagBtn.add([bagIcon, bagHint]);
 
     // ── Team bubble button ────────────────────────────────────────────
@@ -73,7 +75,7 @@ export default class HUDManager {
     teamIcon.fillTriangle(-11 * ts, 0, -16 * ts, -5 * ts, -16 * ts, 5 * ts);
     teamIcon.fillStyle(UI.PARCHMENT);
     teamIcon.fillCircle(4 * ts, -2, 2 * ts);
-    const teamHint = scene.add.text(0, btnSize / 2 + 8, 'CREW', TEXT.hint({ fontSize: '10px' })).setOrigin(0.5);
+    const teamHint = scene.add.text(0, labelY, 'CREW', hint).setOrigin(0.5);
     teamBtn.add([teamIcon, teamHint]);
 
     // ── Volume/Mute button ─────────────────────────────────────────────
@@ -83,20 +85,20 @@ export default class HUDManager {
       { depth: hudDepth, onClick: () => { this.clickSfx(); this.toggleMute(); } },
     );
     const s = iconScale * 0.8;
-    const spkBody = scene.add.rectangle(-3 * s, 0, 8 * s, 10 * s, UI.PARCHMENT);
-    const spkCone = scene.add.triangle(4 * s, 0, 0, -6 * s, 0, 6 * s, 7 * s, 0, UI.PARCHMENT);
+    const spkBody = scene.add.rectangle(-3 * s, 0, 8 * s, 10 * s, UI.WOOD_DARK);
+    const spkCone = scene.add.triangle(4 * s, 0, 0, -6 * s, 0, 6 * s, 7 * s, 0, UI.WOOD_DARK);
     // Sound wave arcs — drawn as open arcs facing right from the speaker cone
     const wave1 = scene.add.graphics();
-    wave1.lineStyle(2, UI.GOLD);
+    wave1.lineStyle(2, UI.WOOD_MED);
     wave1.beginPath();
     wave1.arc(6 * s, 0, 5 * s, -0.7, 0.7, false);
     wave1.strokePath();
     const wave2 = scene.add.graphics();
-    wave2.lineStyle(2, UI.GOLD);
+    wave2.lineStyle(2, UI.WOOD_MED);
     wave2.beginPath();
     wave2.arc(6 * s, 0, 9 * s, -0.7, 0.7, false);
     wave2.strokePath();
-    const volHint = scene.add.text(0, btnSize / 2 + 8, 'VOL', TEXT.hint({ fontSize: '10px' })).setOrigin(0.5);
+    const volHint = scene.add.text(0, labelY, 'VOL', hint).setOrigin(0.5);
     volBtn.add([spkBody, spkCone, wave1, wave2, volHint]);
     volBtn.setData('wave1', wave1);
     volBtn.setData('wave2', wave2);

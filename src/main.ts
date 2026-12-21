@@ -5,6 +5,7 @@ import BootScene from './scenes/BootScene';
 import MainMenuScene from './scenes/MainMenuScene';
 import BeachScene from './scenes/BeachScene';
 import BattleScene from './scenes/BattleScene';
+import StormReefScene from './scenes/StormReefScene';
 import SailingScene from './scenes/SailingScene';
 import Beach2Scene from './scenes/Beach2Scene';
 import Beach3Scene from './scenes/Beach3Scene';
@@ -24,7 +25,7 @@ const config: Phaser.Types.Core.GameConfig = {
       debug: false,
     },
   },
-  scene: [PreloadScene, BootScene, MainMenuScene, BeachScene, BattleScene, SailingScene, Beach2Scene, Beach3Scene, PauseMenuScene],
+  scene: [PreloadScene, BootScene, MainMenuScene, BeachScene, BattleScene, SailingScene, StormReefScene, Beach2Scene, Beach3Scene, PauseMenuScene],
   render: {
     pixelArt: true,
     roundPixels: true,

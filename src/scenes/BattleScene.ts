@@ -10,12 +10,21 @@ import {
   BURN_DAMAGE_FRACTION,
   PARALYZE_SKIP_CHANCE,
 } from '../data/constants';
-import { FishSpriteData } from '../data/fish-sprite-db';
+import { FISH_SPRITE_DB, FishSpriteData } from '../data/fish-sprite-db';
 import { ITEMS, ItemDefinition } from '../data/item-db';
 import { addBattleXP, checkEvolution, xpToNextLevel } from '../systems/XPSystem';
 import { evolveFish } from '../systems/EvolutionSystem';
 import MobileInput from '../systems/MobileInput';
 import { createWoodPanel, createOverlay, addCornerRivets, addPanelHeader, addPanelFooter, createActionButton, makeInteractive, UI, TEXT } from '../ui/UIFactory';
+
+// Shore and reef catches use texture keys, while older crews and bosses can
+// have numeric species. Preserve the original neutral base stats for sprites.
+function battleSpecies(fish: FishInstance) {
+  const species = FISH_SPECIES.find(s => s.id === Number(fish.speciesId));
+  if (species) return species;
+  const sprite = FISH_SPRITE_DB.find(s => s.textureKey === fish.speciesId);
+  if (sprite) return { ...sprite, baseStats: { atk: 50, def: 50 } };
+}
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface BattleInit {
@@ -50,16 +59,6 @@ const TYPE_COLOR: Record<string, number> = {
   Storm:    0x306090,
   Normal:   0x604030,
 };
-const TYPE_LABEL_COLOR: Record<string, string> = {
-  Fire:     '#c03020',
-  Water:    '#2060c0',
-  Electric: '#c0a020',
-  Nature:   '#208020',
-  Abyssal:  '#6020a0',
-  Storm:    '#4080a0',
-  Normal:   '#806040',
-};
-
 // Status badge colors
 const STATUS_BADGE_COLOR: Record<string, number> = {
   burn:     0xcc3300,
@@ -261,7 +260,7 @@ export default class BattleScene extends Phaser.Scene {
     });
 
     const eName = this.fishDisplayName(enemyFish);
-    this.setLog(`A wild ${eName} appeared!`);
+    this.setLog(this.isBoss ? `${this.enemyName} sends out ${eName}!` : `A wild ${eName} appeared!`);
     this.cameras.main.fadeIn(350, 0, 0, 0);
 
     this.ready = true;
@@ -270,9 +269,7 @@ export default class BattleScene extends Phaser.Scene {
   // ═══════════════════════════════════════════════════════════════════════════
   // BUILD UI
   // ═══════════════════════════════════════════════════════════════════════════
-  private buildUI() {
-    const W = 1280, H = 720;
-
+  private drawBeach(W: number, H: number) {
     // ── Full-screen opaque backdrop (prevents paused scene showing through) ──
     this.add.rectangle(W / 2, H / 2, W, H, 0xd06040).setDepth(0);
 
@@ -322,6 +319,15 @@ export default class BattleScene extends Phaser.Scene {
       this.add.circle(dx, dy, 1, 0xd4c4a0, 0.15 + Math.random() * 0.1);
     }
 
+  }
+
+  private buildUI() {
+    const W = 1280, H = 720;
+    if (this.returnScene === 'StormReef' && this.textures.exists('storm-pier')) {
+      this.add.image(W/2, H/2, 'storm-pier').setDisplaySize(W,H);
+      this.add.rectangle(W/2, H/2, W, H, 0x100d24, .50);
+    } else this.drawBeach(W,H);
+
     // ── Bottom panel — wooden frame with parchment ─────────────────────
     // Top border of panel (rope-like)
     this.add.rectangle(W / 2, 534, W, 3, 0x8b7355);
@@ -346,7 +352,7 @@ export default class BattleScene extends Phaser.Scene {
     addCornerRivets(this, logPanel, 586, 92, { radius: 3, color: UI.GOLD, alpha: 0.6, inset: -7 });
 
     this.logText = this.add.text(28, 506, '',
-      TEXT.body({ fontSize: '22px', wordWrap: { width: 555 }, lineSpacing: 5, stroke: '#d4c4a0', strokeThickness: 2 }),
+      TEXT.body({ fontSize: '29px', wordWrap: { width: 555 }, lineSpacing: 1, stroke: '#d4c4a0', strokeThickness: 2 }),
     ).setDepth(10);
 
     // ── Move buttons ───────────────────────────────────────────────────────
@@ -358,9 +364,9 @@ export default class BattleScene extends Phaser.Scene {
 
     // ── Enemy party indicator (multi-fish battles) ────────────────────────
     if (this.enemyParty.length > 1) {
-      this.enemyPartyIndicator = this.add.text(200, 192, '', {
+      this.enemyPartyIndicator = this.add.text(200, 59, '', {
         fontFamily: 'PokemonDP, monospace',
-        fontSize: '14px',
+        fontSize: '27px',
         color: '#f0e8d8',
         stroke: '#000000',
         strokeThickness: 2,
@@ -412,12 +418,10 @@ export default class BattleScene extends Phaser.Scene {
     else this.playerCard = card;
 
     const fish    = isEnemy ? this.state.enemyFish : this.state.playerFish;
-    const species = FISH_SPECIES.find(s => s.id === fish.speciesId);
+    const species = battleSpecies(fish);
     const name    = this.fishDisplayName(fish).toUpperCase().slice(0, 14);
     const tColor  = TYPE_COLOR[species?.type ?? 'Normal'] ?? 0x606060;
-    const tLabel  = TYPE_LABEL_COLOR[species?.type ?? 'Normal'] ?? '#606060';
     const borderColor = isEnemy ? 0x882222 : 0x226622;
-    const borderHighlight = isEnemy ? 0xaa3333 : 0x33aa33;
 
     // Card dimensions
     const cardW = 360, cardH = 110;
@@ -441,25 +445,27 @@ export default class BattleScene extends Phaser.Scene {
       strokeThickness: 3,
     });
 
+    if (nameTxt.width > 255) nameTxt.setScale(255 / nameTxt.width, 1);
+
     // Level text
     const lvlTxt = this.add.text(cardW / 2 - 12, -(cardH / 2 - 6), `Lv ${fish.level}`, {
       fontFamily: 'PokemonDP, monospace',
-      fontSize:   '18px',
+      fontSize:   '23px',
       color:      '#f0e8d8',
       stroke:     '#000000',
       strokeThickness: 3,
     }).setOrigin(1, 0);
 
     // Type badge - more prominent
-    const badgeW = 82, badgeH = 24;
+    const badgeW = 106, badgeH = 26;
     const badgeX = -(cardW / 2 - badgeW / 2 - 10);
-    const badgeY = 6;
+    const badgeY = 0;
     const badgeBorder = this.add.rectangle(badgeX, badgeY, badgeW + 4, badgeH + 4, 0x2c1011);
     badgeBorder.setAlpha(0.7);
     const badgeBg = this.add.rectangle(badgeX, badgeY, badgeW, badgeH, tColor);
-    const badgeTxt = this.add.text(badgeX, badgeY, (species?.type ?? '???').toUpperCase(), {
+    const badgeTxt = this.add.text(badgeX, badgeY, (species?.type ?? 'Normal').toUpperCase(), {
       fontFamily: 'PokemonDP, monospace',
-      fontSize:   '14px',
+      fontSize:   '22px',
       color:      '#ffffff',
       stroke:     '#000000',
       strokeThickness: 2,
@@ -486,13 +492,13 @@ export default class BattleScene extends Phaser.Scene {
     hpFill.setOrigin(0, 0.5);
 
     // HP number text - bigger
-    const hpNum = this.add.text(cardW / 2 - 12, hpBarY + 10, `${fish.currentHp}/${fish.maxHp}`, {
+    const hpNum = this.add.text(cardW / 2 - 12, badgeY, `${fish.currentHp}/${fish.maxHp}`, {
       fontFamily: 'PokemonDP, monospace',
-      fontSize:   '16px',
+      fontSize:   '26px',
       color:      '#2c1011',
       stroke:     '#f0e8d8',
       strokeThickness: 1,
-    }).setOrigin(1, 0);
+    }).setOrigin(1, 0.5);
 
     // Status effect badge (hidden by default)
     const statusBadgeX = badgeX + badgeW + 16;
@@ -574,18 +580,20 @@ export default class BattleScene extends Phaser.Scene {
       const highlight = this.add.rectangle(0, -18, 244, 8, 0xffffff, 0.12);
 
       // Move name — bigger with stroke
-      const nameTxt = this.add.text(-114, -18, move.name.toUpperCase(), {
+      const nameTxt = this.add.text(-114, -23, move.name.toUpperCase(), {
         fontFamily: 'PokemonDP, monospace',
-        fontSize:   '18px',
+        fontSize:   '22px',
         color:      '#ffffff',
         stroke:     '#000000',
         strokeThickness: 3,
       });
 
+      if (nameTxt.width > 157) nameTxt.setScale(157 / nameTxt.width, 1);
+
       // PP text — bigger with stroke
-      const ppTxt = this.add.text(114, -18, `PP ${this.state.movePP[moveId]}/${move.pp}`, {
+      const ppTxt = this.add.text(114, -23, `PP ${this.state.movePP[moveId]}/${move.pp}`, {
         fontFamily: 'PokemonDP, monospace',
-        fontSize:   '14px',
+        fontSize:   '18px',
         color:      '#ffe066',
         stroke:     '#000000',
         strokeThickness: 2,
@@ -594,18 +602,18 @@ export default class BattleScene extends Phaser.Scene {
       // Category label — more visible
       const catLabel = move.category === 'physical' ? 'PHY' :
                        move.category === 'special'  ? 'SPC' : 'STS';
-      const catTxt = this.add.text(-114, 6, catLabel, {
+      const catTxt = this.add.text(-114, 2, catLabel, {
         fontFamily: 'PokemonDP, monospace',
-        fontSize:   '13px',
+        fontSize:   '18px',
         color:      '#ffffff',
         stroke:     '#000000',
         strokeThickness: 2,
       }).setAlpha(0.8);
 
       // Power display
-      const pwrTxt = this.add.text(114, 6, `PWR ${move.power}`, {
+      const pwrTxt = this.add.text(114, 2, `PWR ${move.power}`, {
         fontFamily: 'PokemonDP, monospace',
-        fontSize:   '13px',
+        fontSize:   '18px',
         color:      '#ffffff',
         stroke:     '#000000',
         strokeThickness: 2,
@@ -663,14 +671,15 @@ export default class BattleScene extends Phaser.Scene {
   private buildCatchButton() {
     // Place catch button in the action row alongside TEAM (90,670) and ITEMS (230,670)
     const btn = this.add.container(370, 670).setDepth(12);
+    const mobile = MobileInput.IS_MOBILE;
 
     // Subtle glow (same size as the button, not oversized)
     const glow = this.add.rectangle(0, 0, 126, 42, 0xffe066, 0.25);
 
     // Outer wood frame (matches TEAM/ITEMS action button dimensions)
-    const outerFrame = this.add.rectangle(0, 0, 120, 42, 0x5a3a1a);
+    const outerFrame = this.add.rectangle(0, 0, mobile ? 130 : 120, mobile ? 68 : 42, 0x5a3a1a);
     // Inner fill — ocean blue to distinguish from brown TEAM/ITEMS
-    const bg = this.add.rectangle(0, 0, 114, 36, 0x1850a0);
+    const bg = this.add.rectangle(0, 0, mobile ? 124 : 114, mobile ? 62 : 36, 0x1850a0);
     bg.setStrokeStyle(2, 0x8b6b4d);
     makeInteractive(bg, { mobilePad: 0, hitW: 134, hitH: 76 });
 
@@ -695,7 +704,11 @@ export default class BattleScene extends Phaser.Scene {
       strokeThickness: 3,
     }).setOrigin(1, 0.5);
 
-    if (MobileInput.IS_MOBILE) keyTxt.setVisible(false);
+    if (mobile) {
+      keyTxt.setVisible(false);
+      highlight.setY(-25);
+      txt.setFontSize(19).setX(0);
+    }
     btn.add([glow, outerFrame, bg, highlight, txt, keyTxt]);
 
     this.catchButton = btn;
@@ -725,9 +738,11 @@ export default class BattleScene extends Phaser.Scene {
 
   // ─── Action buttons (Team / Items) ──────────────────────────────────────
   private buildActionButton(x: number, y: number, label: string, key: string, onClick: () => void) {
-    const { bg } = createActionButton(this, x, y, 114, 36, label, {
-      depth: 10, keyHint: MobileInput.IS_MOBILE ? undefined : key,
+    const mobile = MobileInput.IS_MOBILE;
+    const { bg, label: text } = createActionButton(this, x, y, mobile ? 124 : 114, mobile ? 62 : 36, label, {
+      depth: 10, keyHint: mobile ? undefined : key,
     });
+    if (mobile) text.setFontSize(19).setX(0);
     bg.on('pointerdown', () => {
       if (this.phase === 'player_pick' && !this.itemPanelOpen && !this.itemTargetOpen && !this.teamSwapOpen) onClick();
     });
@@ -1472,7 +1487,7 @@ export default class BattleScene extends Phaser.Scene {
     }
 
     // Fallback: geometric shapes
-    const species   = FISH_SPECIES.find(s => s.id === fish.speciesId || s.id === Number(fish.speciesId));
+    const species = battleSpecies(fish);
     const bodyColor = TYPE_COLOR[species?.type ?? 'Normal'] ?? 0x606060;
     const lightColor = Phaser.Display.Color.ValueToColor(bodyColor).lighten(25).color;
 
@@ -2014,7 +2029,7 @@ export default class BattleScene extends Phaser.Scene {
         this.scene.stop(this.returnScene);
         this.scene.start('Beach', { from: 'whiteout' });
       } else {
-        this.scene.resume(this.returnScene);
+        this.scene.resume(this.returnScene, { won });
       }
     });
   }
@@ -2029,8 +2044,8 @@ export default class BattleScene extends Phaser.Scene {
       return { damage: 0, effLabel: '', missed: true };
     }
 
-    const atkSp = FISH_SPECIES.find(s => s.id === attacker.speciesId || s.id === Number(attacker.speciesId));
-    const defSp = FISH_SPECIES.find(s => s.id === defender.speciesId || s.id === Number(defender.speciesId));
+    const atkSp = battleSpecies(attacker);
+    const defSp = battleSpecies(defender);
 
     const atk = (atkSp?.baseStats.atk ?? 50) + attacker.level * 2 + (attacker.iv?.attack ?? 5);
     const def = (defSp?.baseStats.def ?? 50) + defender.level * 2 + (defender.iv?.defense ?? 5);
@@ -2079,18 +2094,7 @@ export default class BattleScene extends Phaser.Scene {
 
   private updateEnemyPartyIndicator() {
     if (!this.enemyPartyIndicator) return;
-    const total = this.enemyParty.length;
-    const remaining = total - this.enemyPartyIndex;
-    // Show pokeball-style dots: ● for alive, ○ for fainted
-    const dots = [];
-    for (let i = 0; i < total; i++) {
-      dots.push(i <= this.enemyPartyIndex && i < this.enemyPartyIndex ? '○' : '●');
-    }
-    // Actually: fainted = index < current, alive = index >= current
-    const display = this.enemyParty.map((_, i) =>
-      i < this.enemyPartyIndex ? '○' : '●'
-    ).join(' ');
-    this.enemyPartyIndicator.setText(display);
+    this.enemyPartyIndicator.setText(`${this.enemyName}    ${this.enemyPartyIndex + 1} / ${this.enemyParty.length}`);
   }
 
   private updateHpBars() {
@@ -2164,7 +2168,7 @@ export default class BattleScene extends Phaser.Scene {
       return;
     }
     this.logText.setText(msg);
-    this.time.delayedCall(650, () => this.drainQueue(onDone));
+    this.time.delayedCall(this.isBoss ? 520 : 650, () => this.drainQueue(onDone));
   }
 
   private setButtonsEnabled(on: boolean) {
@@ -2242,7 +2246,7 @@ export default class BattleScene extends Phaser.Scene {
   // ─── Helpers ──────────────────────────────────────────────────────────────
   private fishDisplayName(fish: FishInstance): string {
     if (fish.nickname) return fish.nickname;
-    const sp = FISH_SPECIES.find(s => s.id === fish.speciesId || s.id === Number(fish.speciesId));
+    const sp = battleSpecies(fish);
     return sp?.name ?? 'Unknown Fish';
   }
 }

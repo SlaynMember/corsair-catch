@@ -18,12 +18,11 @@ export default class MainMenuScene extends Phaser.Scene {
       subtitle:    '#E8D5C4',   // soft driftwood
       btnBg:       0x1B6E78,    // deep teal (matches ocean)
       btnBgHex:    '#1B6E78',
-      btnBgHover:  0x2A8F9A,    // lighter teal hover
+      btnBgHover:  0x17616d,    // lighter teal hover
       btnText:     '#FFF8F0',   // warm ivory
       btnTextHover:'#FFE4C9',   // peachy highlight
       btnStroke:   0xD4A574,    // golden sand border
       versionText: '#C8B8A8',   // muted warm gray
-      vignetteAlpha: 0.55,
     };
 
     if (this.textures.exists('wave-sheet')) {
@@ -39,35 +38,6 @@ export default class MainMenuScene extends Phaser.Scene {
       this.add.image(width / 2, height / 2, 'bg-menu').setDisplaySize(width, height).setDepth(-1);
       this.add.rectangle(width / 2, height / 2, width, height, 0x10152d, 0.28);
     } else this.cameras.main.setBackgroundColor(0x153d4d);
-
-    // ── White/light vignette around edges ────────────────────────────────
-    const vig = this.add.graphics().setDepth(0);
-    // Four edge gradients — white fading inward
-    const vEdge = 120; // vignette depth in px
-    // Top
-    for (let i = 0; i < vEdge; i++) {
-      const a = PAL.vignetteAlpha * (1 - i / vEdge);
-      vig.fillStyle(0xffffff, a);
-      vig.fillRect(0, i, width, 1);
-    }
-    // Bottom
-    for (let i = 0; i < vEdge; i++) {
-      const a = PAL.vignetteAlpha * (1 - i / vEdge);
-      vig.fillStyle(0xffffff, a);
-      vig.fillRect(0, height - i, width, 1);
-    }
-    // Left
-    for (let i = 0; i < vEdge; i++) {
-      const a = PAL.vignetteAlpha * 0.7 * (1 - i / vEdge);
-      vig.fillStyle(0xffffff, a);
-      vig.fillRect(i, 0, 1, height);
-    }
-    // Right
-    for (let i = 0; i < vEdge; i++) {
-      const a = PAL.vignetteAlpha * 0.7 * (1 - i / vEdge);
-      vig.fillStyle(0xffffff, a);
-      vig.fillRect(width - i, 0, 1, height);
-    }
 
     // Warm only the home scene while the title animates. Early input is
     // accepted exactly once, even if the first map is still in flight.
@@ -99,21 +69,20 @@ export default class MainMenuScene extends Phaser.Scene {
       strokeThickness: 5,
     };
 
-    // Measure total width for centering
-    const measure = this.add.text(0, -200, titleStr, titleStyle);
-    const totalWidth = measure.width;
-    measure.destroy();
-
-    // Create individual letter objects
+    // Each animated glyph carries its own stroke and padding.
+    const widths = [...titleStr].map(ch => {
+      const measure = this.add.text(0, -200, ch, titleStyle);
+      const w = measure.width;
+      measure.destroy();
+      return w;
+    });
+    const totalWidth = widths.reduce((a,b) => a + b, 0);
     const letters: Phaser.GameObjects.Text[] = [];
-    let xCursor = width / 2 - totalWidth / 2;
+    let xCursor = (width - totalWidth) / 2;
 
     for (let i = 0; i < titleStr.length; i++) {
       const ch = titleStr[i];
-      const charMeasure = this.add.text(0, -200, ch, titleStyle);
-      const charW = charMeasure.width;
-      charMeasure.destroy();
-
+      const charW = widths[i];
       const letter = this.add.text(xCursor + charW / 2, titleY - 60, ch, titleStyle)
         .setOrigin(0.5)
         .setAlpha(0)
@@ -151,22 +120,6 @@ export default class MainMenuScene extends Phaser.Scene {
       });
     });
 
-    // ── Warm glow behind title (soft bloom) ─────────────────────────────
-    const glow = this.add.graphics().setDepth(1);
-    glow.fillStyle(0xD4A574, 0.12);
-    glow.fillEllipse(width / 2, titleY, totalWidth + 120, 100);
-    glow.fillStyle(0xFFF8F0, 0.06);
-    glow.fillEllipse(width / 2, titleY, totalWidth + 200, 140);
-    // Gentle pulse on the glow
-    this.tweens.add({
-      targets: glow,
-      alpha: 0.6,
-      duration: 2000,
-      yoyo: true,
-      repeat: -1,
-      ease: 'Sine.easeInOut',
-    });
-
     // ── SUBTITLE ────────────────────────────────────────────────────────
     const subtitle = this.add.text(width / 2, height * 0.34, 'Sail. Catch. Conquer.', {
       fontFamily: 'PokemonDP, sans-serif',
@@ -186,7 +139,7 @@ export default class MainMenuScene extends Phaser.Scene {
 
     // ── BUTTONS — soft teal pill shapes with golden border ──────────────
     const buttonDelay = 100;
-    const btnW = 294, btnH = 76, radius = 24;
+    const btnW = 300, btnH = 82, radius = 12;
     const continueY = height * 0.48;
     const newGameY  = saveExists ? height * 0.63 : height * 0.52;
 
@@ -231,7 +184,7 @@ export default class MainMenuScene extends Phaser.Scene {
         bg.clear();
         bg.fillStyle(fill, fillAlpha);
         bg.fillRoundedRect(width / 2 - btnW / 2, y - btnH / 2, btnW, btnH, radius);
-        bg.lineStyle(1.5, strokeColor, 0.6);
+        bg.lineStyle(4, strokeColor, 1);
         bg.strokeRoundedRect(width / 2 - btnW / 2, y - btnH / 2, btnW, btnH, radius);
       };
       drawBtn(PAL.btnBg, 0.94, PAL.btnStroke);

@@ -17,10 +17,17 @@ export function warmAudio(scene: Phaser.Scene, battle?: FishInstance[]) {
     else (current ?? scene.sound.add(key)).play({ loop: true, volume: battle ? 0.4 : 0.45 });
   };
   if (battle) scene.sound.get('bgm-main')?.pause();
+  else {
+    // The overworld track may finish loading under a paused battle.
+    scene.events.on('resume', play);
+    scene.events.once('shutdown', () => scene.events.off('resume', play));
+  }
   if (!scene.cache.audio.exists(key)) {
     const file = battle ? 'battle' : 'corsair';
     scene.load.audio(key, `/music_and_fx/beach-wave-${file}.mp3`);
-    scene.load.once(`filecomplete-audio-${key}`, play);
+    const event = `filecomplete-audio-${key}`;
+    scene.load.once(event, play);
+    scene.events.once('shutdown', () => scene.load.off(event, play));
   } else {
     // create runs just before Phaser marks the scene active.
     scene.time.delayedCall(0, play);

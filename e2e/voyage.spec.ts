@@ -1,4 +1,12 @@
+import { FISH_SPECIES } from '../src/data/fish-db';
+import { FISH_SPRITE_DB } from '../src/data/fish-sprite-db';
+import { getTypeEffectiveness } from '../src/data/type-chart';
+import { MOVES } from '../src/data/move-db';
+import { STORM_POOL } from '../src/data/storm-reef';
 import { expect, test, type Page } from '@playwright/test';
+
+// This browser game does not otherwise require the Node type package.
+declare const process: { env: { VOYAGE_URL?: string; SHOTS?: string } };
 
 const base = process.env.VOYAGE_URL || 'http://localhost:3000/';
 const action = [1202, 642] as const;
@@ -213,4 +221,191 @@ test.describe('Desktop', () => {
     expect(await page.evaluate(() => (window as any).game.registry.get('party')[0].nickname)).toBe('Emberkoi');
     check();
   });
+
+  test('keyboard defeat returns to safety without granting a crest', async ({page}) => {
+    // A deliberately fragile save makes the loss branch reproducible.
+    await page.addInitScript(() => localStorage.setItem('corsair-catch-save',JSON.stringify({
+      playerX:62,playerY:460,playtime:20,savedAt:1,hasRod:true,starterChosen:true,
+      collectedItems:[],inventory:{},fishCaughtTotal:1,stormReef:{landedCatch:true,badge:false},
+      party:[{nickname:'Minnow',uid:'test-loss',speciesId:5,level:1,xp:0,moves:['tackle'],
+        maxHp:2,currentHp:2,iv:{hp:1,attack:1,defense:1,speed:1}}],
+    })));
+    const {ready,check} = await voyage(page);
+    page.setDefaultTimeout(35000);
+    const key = (code: string) => page.keyboard.press(code,{delay:100});
+    await key('Enter');
+    await ready('Beach');
+    await key('p');
+    await page.waitForFunction(() => (window as any).game.scene.getScene('Beach').shipOpen);
+    await key('Space');
+    await ready('Sailing');
+    await page.keyboard.down('Shift');
+    await page.keyboard.down('d');
+    await page.waitForFunction(() => (window as any).game.scene.getScene('Sailing').ship.x>=767);
+    await page.keyboard.up('d');
+    await page.keyboard.down('w');
+    await page.waitForFunction(() => (window as any).game.scene.getScene('Sailing').nearestDockIsland?.name==='Storm Reef');
+    await page.keyboard.up('w');
+    await page.keyboard.up('Shift');
+    await key('Space');
+    await ready('StormReef');
+    await key('Space');
+    await page.waitForFunction(() => (window as any).game.scene.getScene('StormReef').mode==='cast');
+    await key('Escape');
+    await page.keyboard.down('d');
+    await page.waitForFunction(() => (window as any).game.scene.getScene('StormReef').player.x>855);
+    await page.keyboard.up('d');
+    await key('Space');
+    await page.waitForFunction(() => (window as any).game.scene.getScene('StormReef').mode==='challenge');
+    await key('Space');
+    await ready('Battle');
+    for (let i=0;i<8;i++) {
+      await page.waitForFunction(() => {
+        const s = (window as any).game.scene.getScene('Battle');
+        return !s.sys.isActive() || s.phase==='player_pick';
+      });
+      if (await page.evaluate(() => !(window as any).game.scene.getScene('Battle').sys.isActive())) break;
+      await key('Space');
+      await page.waitForFunction(() => (window as any).game.scene.getScene('Battle').phase!=='player_pick');
+    }
+    await ready('Beach');
+    const state = await page.evaluate(() => {
+      const game = (window as any).game;
+      const save = JSON.parse(localStorage.getItem('corsair-catch-save') || '{}');
+      return [game.scene.getScene('Beach').spawnFrom, game.scene.getScene('StormReef').sys.isPaused(),
+        game.registry.get('stormReef').badge, save.stormReef.badge, game.registry.get('party')[0].currentHp];
+    });
+    expect(state).toEqual(['whiteout',false,false,false,1]);
+    check();
+  });
+});
+
+test('Storm Reef from a fresh save through all three rivals and a persistent crest', async ({page}) => {
+  test.setTimeout(270_000);
+  const {ready,tap,end,drag,check,setSail,shot} = await voyage(page);
+  page.setDefaultTimeout(32000);
+  const mode = (value: string) => page.waitForFunction(m => (window as any).game.scene.getScene('StormReef').mode === m, value);
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('corsair-catch-save') || '{}'));
+  await setSail();
+  await drag([365,510],true);
+  await page.waitForFunction(() => (window as any).game.scene.getScene('Sailing').ship.x >= 767);
+  await end();
+  await drag([265,410],true);
+  await page.waitForFunction(() => {
+    const s = (window as any).game.scene.getScene('Sailing');
+    return s.ship.y <= 618 && s.nearestDockIsland?.name === 'Storm Reef';
+  });
+  await end();
+  await shot('reef-dock');
+  await tap(action);
+  await ready('StormReef');
+  await page.waitForTimeout(450);
+  await shot('pier');
+  await tap(action);
+  await mode('cast');
+  await tap([112,58]); // cancel casting, without leaving the landing or earning a catch
+  await mode('pier');
+  expect((await saved()).stormReef?.landedCatch).toBeFalsy();
+  for (let i=0; i<5; i++) {
+    await tap(action);
+    await mode('bite');
+    if (i===0) await shot('bite');
+    await page.waitForFunction(() => {
+      const s = (window as any).game.scene.getScene('StormReef');
+      return s.mode==='bite' && Math.abs(s.marker.x-s.zone)<42;
+    });
+    await tap(action);
+    await mode('result');
+    if (i===0) await shot('catch');
+    const save = await saved();
+    expect(save.stormReef).toEqual({landedCatch:true,badge:false});
+    expect(save.party).toHaveLength(i+2);
+    expect(STORM_POOL.fishPool.map(f=>f.textureKey)).toContain(save.party.at(-1).speciesId);
+    await tap([640,240]);
+    await mode('pier');
+  }
+  await drag([365,510]);
+  await page.waitForFunction(() => (window as any).game.scene.getScene('StormReef').player.x > 850);
+  await end();
+  await tap(action);
+  await mode('challenge');
+  await shot('challenge');
+  await tap([482,303]);
+  await mode('pier');
+  await tap(action);
+  await mode('challenge');
+  await tap([798,303]);
+  await ready('Battle');
+  await page.waitForTimeout(480);
+  await shot('corsair');
+  const seen = new Set<number>();
+  for (let turn=0; turn<65; turn++) {
+    await page.waitForFunction(() => {
+      const s = (window as any).game.scene.getScene('Battle');
+      return !s.sys.isActive() || s.phase === 'player_pick';
+    });
+    const battle = await page.evaluate(() => {
+      const s = (window as any).game.scene.getScene('Battle');
+      if (!s.sys.isActive()) return null;
+      return { boss:s.isBoss, index:s.enemyPartyIndex, ...s.state, buttons:s.moveButtons.map((b:any)=>[b.x,b.y]) };
+    });
+    if (!battle) break;
+    expect(battle.boss).toBe(true);
+    seen.add(battle.index);
+    const type = (id: string | number) => FISH_SPECIES.find(f=>f.id===Number(id))?.type ??
+      FISH_SPRITE_DB.find(f=>f.textureKey===id)?.type ?? 'Normal';
+    const ours = type(battle.playerFish.speciesId);
+    const theirs = type(battle.enemyFish.speciesId);
+    const moves = (battle.playerFish.moves as string[]).filter(id=>MOVES[id]).slice(0,4);
+    const scores = moves.map(id => {
+      const m = MOVES[id];
+      return battle.movePP[id] > 0 ?
+        m.power * m.accuracy * getTypeEffectiveness(m.type,theirs) * (m.type===ours ? 1.5 : 1) : -1;
+    });
+    const choice = scores.indexOf(Math.max(...scores));
+    console.log(turn, battle.playerFish.nickname, battle.playerFish.currentHp, moves[choice],
+      battle.enemyFish.nickname, battle.enemyFish.currentHp);
+    await tap(battle.buttons[choice]);
+    await page.waitForFunction(() => (window as any).game.scene.getScene('Battle').phase !== 'player_pick');
+  }
+  expect([...seen]).toEqual([0,1,2]);
+  await ready('StormReef');
+  await mode('result');
+  const win = await saved();
+  expect(win.stormReef).toEqual({landedCatch:true,badge:true});
+  expect(win.party).toHaveLength(6);
+  expect(win.fishCaughtTotal).toBe(5);
+  await shot('crest');
+  await tap([640,240]);
+  await mode('pier');
+  await tap([112,58]);
+  await ready('Sailing');
+  await page.waitForFunction(() => {
+    const s = (window as any).game.scene.getScene('Sailing');
+    return s.nearestDockIsland?.name==='Storm Reef' && s.crest?.visible;
+  });
+  await page.waitForTimeout(600);
+  await shot('return');
+  await tap([115,100]); // 5px beyond BACK at a nonzero camera offset
+  await page.waitForTimeout(100);
+  expect(await page.evaluate(() => (window as any).game.scene.getScene('Sailing').transitioning)).toBe(false);
+  await tap([60,100]);
+  await ready('Beach');
+  await page.reload();
+  await ready('MainMenu');
+  await tap([640,346]);
+  await ready('Beach');
+  const restored = await page.evaluate(() => {
+    const r = (window as any).game.registry;
+    return [r.get('stormReef'), r.get('party'), r.get('fishCaughtTotal')];
+  });
+  expect(restored).toEqual([win.stormReef,win.party,win.fishCaughtTotal]);
+  await page.waitForTimeout(600);
+  await shot('restored');
+  await page.reload();
+  await ready('MainMenu');
+  await tap([640,454]);
+  await ready('Beach');
+  expect(await page.evaluate(() => (window as any).game.registry.get('stormReef'))).toBeUndefined();
+  check();
 });

@@ -214,7 +214,7 @@ export default class MobileInput {
 
     const label = this.scene.add.text(0, 0, CONTEXT_LABELS[this.currentContext], {
       fontFamily: FONT_BODY,
-      fontSize: '27px',
+      fontSize: '32px',
       color: '#ffffff',
       stroke: '#000000',
       strokeThickness: 3,
@@ -245,7 +245,7 @@ export default class MobileInput {
 
     const label = this.scene.add.text(0, 0, 'BOOST', {
       fontFamily: FONT_BODY,
-      fontSize: '22px',
+      fontSize: '27px',
       color: '#ffffff',
       stroke: '#000000',
       strokeThickness: 3,

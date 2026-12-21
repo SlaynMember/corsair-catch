@@ -1,3 +1,4 @@
+import { CREST, REEF } from '../data/storm-reef';
 import { warmAudio } from '../systems/Audio';
 import { SHIPS, ShipBlueprint } from '../data/ship-db';
 import MobileInput from '../systems/MobileInput';
@@ -122,7 +123,7 @@ const ISLANDS: IslandDef[] = [
     // Enemies: roaming pirates
   },
   {
-    name: 'Storm Reef',
+    name: REEF,
     wx: 600,  wy: 600,
     color: 0x6688cc,
     radius: 120,
@@ -130,8 +131,7 @@ const ISLANDS: IslandDef[] = [
     dockSide: 'east',
     difficulty: 5,
     description: 'Perpetual storm. Only the bravest sail here.',
-    // Fish: volt_eel (20%), galecutter (15%), tempestfang (10%), shockjaw (8%) — levels 8-15
-    // Enemies: The Dread Corsair patrols (aggroRadius 300)
+    // StormReefScene owns the fishing rail and the Dread Corsair duel.
   },
 ];
 
@@ -143,6 +143,9 @@ const LABEL_NEAR_DIST = 200;
 
 export default class SailingScene extends Phaser.Scene {
   private ready = false;
+  private crest?: Phaser.GameObjects.Image;
+  private destination: IslandDef;
+  private dockText?: Phaser.GameObjects.Text;
 
   // ── Ship / Player ──────────────────────────────────────────────────────────
   private ship!: Phaser.Physics.Arcade.Sprite;
@@ -205,13 +208,14 @@ export default class SailingScene extends Phaser.Scene {
     this.load.image(`ship-${index}`, `/sprites/ships/ship-${index}.png`);
   }
 
-  create(data?: { shipId?: number }) {
+  create(data?: { shipId?: number; fromReef?: boolean }) {
     this.ready = false;
     this.transitioning = false;
 
     // Clean up tweens/timers on scene shutdown to prevent orphaned callbacks
     this.events.once('shutdown', () => {
       this.ready = false;
+      this.crest = this.dockText = undefined;
       this.tweens.killAll();
       this.time.removeAllEvents();
       this.mobileInput?.destroy();
@@ -244,10 +248,13 @@ export default class SailingScene extends Phaser.Scene {
     // ── Ship sprite ───────────────────────────────────────────────────────
     const sprIdx = String(this.shipData.spriteIndex).padStart(2, '0');
     const texKey = `ship-${sprIdx}`;
-    const startX = ISLANDS[0].wx;  // Start near Home Beach
-    const startY = ISLANDS[0].wy - ISLANDS[0].radius - 50;
-
-    this.ship = this.physics.add.sprite(startX, startY, texKey);
+    const reef = ISLANDS.find(isl => isl.name === REEF);
+    this.destination = data?.fromReef ? ISLANDS[0] : reef;
+    const berth = this.getDockTip(data?.fromReef ? reef : ISLANDS[0]);
+    this.ship = this.physics.add.sprite(berth.x + (data?.fromReef ? 35 : 0), berth.y, texKey);
+    if (this.registry.get('stormReef')?.badge) {
+      this.crest = this.add.image(this.ship.x, this.ship.y - 55, CREST).setDisplaySize(46,46).setDepth(11);
+    }
     this.ship.setDisplaySize(64, 64);
     this.ship.setCollideWorldBounds(true);
     this.ship.setDepth(10);
@@ -768,7 +775,7 @@ export default class SailingScene extends Phaser.Scene {
     this.dockPromptVisible = false;
 
     // Background panel
-    const bg = this.add.rectangle(0, 0, 340, 44, 0x000000, 0.75);
+    const bg = this.add.rectangle(0, 0, 514, 54, 0x000000, 0.75);
     bg.setStrokeStyle(2, GOLD, 0.8);
     this.dockPrompt.add(bg);
 
@@ -781,6 +788,7 @@ export default class SailingScene extends Phaser.Scene {
       stroke: '#000000',
       strokeThickness: 3,
     }).setOrigin(0.5);
+    this.dockText = txt;
     this.dockPrompt.add(txt);
   }
 
@@ -805,9 +813,9 @@ export default class SailingScene extends Phaser.Scene {
     this.hudContainer.add(this.hudShipName);
 
     // Coordinates (center)
-    this.hudCoords = this.add.text(W / 2, 8, 'X: 0  Y: 0', {
+    this.hudCoords = this.add.text(W / 2, 4, '', {
       fontFamily: 'PokemonDP, monospace',
-      fontSize: '16px',
+      fontSize: '26px',
       color: '#ffffff',
       stroke: '#000000',
       strokeThickness: 2,
@@ -815,7 +823,7 @@ export default class SailingScene extends Phaser.Scene {
     this.hudContainer.add(this.hudCoords);
 
     // Compass (center-right)
-    this.hudCompass = this.add.text(W / 2 + 180, 8, 'N', {
+    this.hudCompass = this.add.text(W / 2 + 281, 8, 'N', {
       fontFamily: 'PixelPirate',
       fontSize: '22px',
       color: '#ff8866',
@@ -827,7 +835,7 @@ export default class SailingScene extends Phaser.Scene {
     // Speed indicator (right)
     this.hudSpeedLabel = this.add.text(W - 12, 8, 'HALF SAIL', {
       fontFamily: 'PokemonDP, monospace',
-      fontSize: '14px',
+      fontSize: '22px',
       color: '#aaeef0',
       stroke: '#000000',
       strokeThickness: 2,
@@ -843,7 +851,7 @@ export default class SailingScene extends Phaser.Scene {
       : 'WASD: Sail    SHIFT: Full Speed    ESC: Return to Beach';
     const hintText = this.add.text(W / 2, H - 6, hintStr, {
       fontFamily: 'PokemonDP, monospace',
-      fontSize: '13px',
+      fontSize: '20px',
       color: '#cccccc',
       stroke: '#000000',
       strokeThickness: 1,
@@ -1012,6 +1020,7 @@ export default class SailingScene extends Phaser.Scene {
     this.nearestDockIsland = closestIsland;
 
     if (closestIsland && !this.dockPromptVisible) {
+      this.dockText?.setText(`${MobileInput.IS_MOBILE ? 'DOCK' : 'SPACE'}  •  ${closestIsland.name.toUpperCase()}`);
       this.dockPrompt.setVisible(true);
       this.dockPromptVisible = true;
       // Pulse animation
@@ -1108,12 +1117,11 @@ export default class SailingScene extends Phaser.Scene {
     this.time.delayedCall(1200, () => {
       this.cameras.main.fadeOut(500, 0, 0, 0);
       this.cameras.main.once('camerafadeoutcomplete', () => {
-        // Home Beach returns to the main beach scene
-        // Other islands: for now, also return to beach with a notification
-        // TODO: Phase 6 — each island gets its own scene or BeachScene variant
         this.mobileInput?.destroy();
         this.mobileInput = undefined;
-        if (isl.name === 'Home Beach') {
+        if (isl.name === REEF) {
+          this.scene.start('StormReef');
+        } else if (isl.name === 'Home Beach') {
           this.scene.start('Beach', { from: 'sailing' });
         } else {
           // Future: this.scene.start('IslandScene', { island: isl.name });
@@ -1143,7 +1151,13 @@ export default class SailingScene extends Phaser.Scene {
   private updateHUD() {
     const sx = Math.round(this.ship.x);
     const sy = Math.round(this.ship.y);
-    this.hudCoords.setText(`X: ${sx}  Y: ${sy}`);
+    this.crest?.setPosition(sx, sy - 55);
+    const tip = this.getDockTip(this.destination);
+    const dx = tip.x - sx, dy = tip.y - sy;
+    const east = Math.abs(dx) < 32 ? '' : `${dx > 0 ? 'E' : 'W'} ${Math.abs(dx)}`;
+    const north = Math.abs(dy) < 32 ? '' : `${dy > 0 ? 'S' : 'N'} ${Math.abs(dy)}`;
+    const course = this.nearestDockIsland === this.destination ? 'In reach' : `${east}  ${north}`;
+    this.hudCoords.setText(`${this.destination.name}  •  ${course}`);
     this.hudCompass.setText(DIR_LABELS[this.currentDir] ?? 'N');
   }
 
@@ -1162,17 +1176,16 @@ export default class SailingScene extends Phaser.Scene {
   // MOBILE RETURN BUTTON
   // ═══════════════════════════════════════════════════════════════════════════
   private buildMobileReturnButton() {
-    const btn = this.add.container(60, 100).setScrollFactor(0).setDepth(900);
-    const circle = this.add.circle(0, 0, 40, 0x662b22, 0.95);
+    // Phaser hit tests use the interactive object's own scroll factor.
+    const circle = this.add.circle(60, 100, 40, 0x662b22, 0.95).setScrollFactor(0).setDepth(900);
     circle.setStrokeStyle(2, 0x2c1011);
-    const txt = this.add.text(0, 0, 'BACK', {
+    this.add.text(60, 100, 'BACK', {
       fontFamily: 'PokemonDP, monospace',
-      fontSize: '22px',
+      fontSize: '28px',
       color: '#f0e8d8',
       stroke: '#000000',
       strokeThickness: 2,
-    }).setOrigin(0.5);
-    btn.add([circle, txt]);
+    }).setOrigin(0.5).setScrollFactor(0).setDepth(901);
     circle.setInteractive(
       new Phaser.Geom.Circle(40, 40, 50),
       Phaser.Geom.Circle.Contains

@@ -448,9 +448,11 @@ export default class BeachScene extends Phaser.Scene {
 
     if (!this.textures.exists('ship-19')) {
       queueShips(this.load);
-      this.load.on('filecomplete', (key: string) => {
+      const shipLoaded = (key: string) => {
         if (key.startsWith('ship-') && this.shipOpen) this.refreshShipCards();
-      });
+      };
+      this.load.on('filecomplete', shipLoaded);
+      this.events.once('shutdown', () => this.load.off('filecomplete', shipLoaded));
     }
     warmAudio(this);
     this.ready = true;
@@ -625,14 +627,14 @@ export default class BeachScene extends Phaser.Scene {
 
     // "← COVE" hint on left side — hidden until starter fish is picked
     this.sailHint = this.add.text(100, 460, '\u2190 COVE', {
-      fontFamily: 'PokemonDP, monospace', fontSize: '16px',
+      fontFamily: 'PokemonDP, monospace', fontSize: '24px',
       color: '#ffe066', stroke: '#2c1011', strokeThickness: 3,
     }).setOrigin(0.5).setDepth(6).setVisible(false);
 
     // "▲ FISH" hint below waterline — hidden until starter fish is picked
     this.fishHint = this.add.text(W / 2, WATER_TOP + 20, '\u25b2 FISH', {
-      fontFamily: 'PokemonDP, monospace', fontSize: '14px',
-      color: '#2dafb8', stroke: '#2c1011', strokeThickness: 3,
+      fontFamily: 'PokemonDP, monospace', fontSize: '24px',
+      color: '#f1fffa', stroke: '#2c1011', strokeThickness: 3,
     }).setOrigin(0.5).setDepth(6).setVisible(false);
 
     // Sand details (shells, pebbles, starfish, seaweed)
@@ -999,9 +1001,9 @@ export default class BeachScene extends Phaser.Scene {
     });
 
     // "PRESS SPACE" hint text above chest (stored for cleanup)
-    this.chestHint = this.add.text(cx, cy - 46, MobileInput.IS_MOBILE ? 'Drag left to walk   •   ACT opens the chest' : 'PRESS SPACE', {
+    this.chestHint = this.add.text(cx, cy - 133, MobileInput.IS_MOBILE ? 'Drag left to walk   •   ACT opens the chest' : 'PRESS SPACE', {
       fontFamily: 'PokemonDP, monospace',
-      fontSize: '25px',
+      fontSize: '30px',
       color: '#f0e8d8',
       stroke: '#2c1011',
       strokeThickness: 4,
@@ -1398,29 +1400,27 @@ export default class BeachScene extends Phaser.Scene {
     const dim = this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 0.6);
     this.talkOverlay.add(dim);
 
-    // ── Portraits — BEHIND the text box, anchored to bottom ──────────
-    // Both portraits scaled to same height, feet at bottom of screen
-    const portraitH = 520;  // target height for both portraits
-    const portraitBottomY = H - 10; // feet near bottom edge
-
-    if (this.textures.exists('portrait-pirate')) {
-      const pImg = this.add.image(0, 0, 'portrait-pirate');
-      const pScale = portraitH / pImg.height;
-      pImg.setScale(pScale);
-      pImg.setOrigin(0.5, 1);  // anchor at bottom-center
-      pImg.setPosition(200, portraitBottomY);
-      this.talkOverlay.add(pImg);
-      this.talkPirateImg = pImg;
+    // Text and choices work instantly. Add the large portraits behind
+    // the box as each arrives, including during an open conversation.
+    this.talkPirateImg = this.talkCrabImg = undefined;
+    for (const key of ['pirate','crab-man']) {
+      const texture = `portrait-${key}`;
+      const attach = () => {
+        const portrait = this.add.image(key === 'pirate' ? 200 : W - 200, H - 10, texture).setOrigin(.5,1);
+        this.talkOverlay.addAt(portrait, 1);
+        if (key === 'pirate') this.talkPirateImg = portrait;
+        else this.talkCrabImg = portrait;
+        this.setTalkSpeakerHighlight(this.talkActiveSpeaker);
+      };
+      if (this.textures.exists(texture)) attach();
+      else {
+        const event = `filecomplete-image-${texture}`;
+        this.load.once(event, attach);
+        this.events.once('shutdown', () => this.load.off(event, attach));
+        this.load.image(texture, `/sprites/portraits/${key}-talk.png`);
+      }
     }
-    if (this.textures.exists('portrait-crab-man')) {
-      const cImg = this.add.image(0, 0, 'portrait-crab-man');
-      const cScale = portraitH / cImg.height;
-      cImg.setScale(cScale).setFlipX(true);
-      cImg.setOrigin(0.5, 1);  // anchor at bottom-center
-      cImg.setPosition(W - 200, portraitBottomY);
-      this.talkOverlay.add(cImg);
-      this.talkCrabImg = cImg;
-    }
+    // The shared optional queue starts at the end of create().
 
     // ── Dialogue box at bottom — parchment panel (OVER portraits) ────
     const boxW = W - 80;
@@ -1739,6 +1739,9 @@ export default class BeachScene extends Phaser.Scene {
       fontFamily: 'PixelPirate', fontSize: '26px', color: '#ffe066',
     }).setOrigin(0.5);
     button.add([bg, name]).setVisible(this.starterPicked);
+    if (this.registry.get('stormReef')?.badge) {
+      button.add(this.add.image(134, 0, 'storm-crest').setDisplaySize(66,66));
+    }
     makeInteractive(bg, { onClick: () => this.toggleShipSelection() });
     this.shipButton = button;
 
@@ -1797,7 +1800,7 @@ export default class BeachScene extends Phaser.Scene {
     }
 
     // Restore fishing rod
-    if (save.hasRod ?? save.starterChosen) {
+    if (save.hasRod || save.starterChosen) {
       this.registry.set('hasRod', true);
     }
 
@@ -3014,7 +3017,7 @@ export default class BeachScene extends Phaser.Scene {
     this.time.delayedCall(100, () => {
       this.cameras.main.fadeOut(500, 0, 0, 0);
       this.cameras.main.once('camerafadeoutcomplete', () => {
-        this.scene.start('Sailing');
+        this.scene.start('Sailing', { fromReef: false });
       });
     });
   }
