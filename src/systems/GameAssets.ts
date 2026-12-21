@@ -2,62 +2,18 @@ import { parseTMX, type TMXMapData } from './TMXLoader';
 import { FISHING_ZONES } from '../data/fishing-zones';
 import { FISH_SPECIES, type FishInstance } from '../data/fish-db';
 
-// Hardcoded fallback values (used if TMX fetch fails)
-const BEACH1_FALLBACK: TMXMapData = {
-  walkable:    [{ name: 'beach', x: 1, y: 321, width: 1372, height: 227 }],
-  fishing:     [{ name: 'fishing south', x: 3, y: 532, width: 1223, height: 65 }],
-  colliders:   [
-    { name: 'palm-left', x: 101, y: 407, width: 38, height: 12 },
-    { name: 'palm-mid-right', x: 1155, y: 402, width: 31, height: 17 },
-    { name: 'rock1', x: 209, y: 509, width: 53, height: 20 },
-    { name: 'rock2', x: 607, y: 522, width: 54, height: 15 },
-    { name: 'rock3', x: 1009, y: 506, width: 56, height: 15 },
-    { name: 'crate stack', x: 1218, y: 397, width: 89, height: 44 },
-  ],
-  transitions: [{ name: 'to-beach2', x: 1224, y: 319, width: 148, height: 230 },
-    { name: 'to-beach3', x: 0, y: 320, width: 30, height: 227 }],
-  dock: [],
-};
-
-const BEACH3_FALLBACK: TMXMapData = {
-  walkable:    [{ name: 'sand', x: 434, y: 258, width: 364, height: 239 }],
-  fishing:     [{ name: 'fish shore', x: 676, y: 624, width: 728, height: 64 }],
-  colliders:   [{ name: 'cliff', x: 416, y: 270, width: 12, height: 111 }],
-  transitions: [{ name: 'to-beach1', x: 220, y: 300, width: 50, height: 260 }],
-  dock: [],
-};
-
-const BEACH2_FALLBACK: TMXMapData = {
-  walkable:    [{ name: 'sand-walkable', x: 211, y: 311, width: 689, height: 238 }],
-  fishing:     [
-    { name: 'fish shore', x: 169, y: 517, width: 732, height: 149 },
-    { name: 'fish dock', x: 1279, y: 394, width: 96, height: 80 },
-    { name: 'fish se nub', x: 857, y: 501, width: 157, height: 128 },
-  ],
-  colliders:   [
-    { name: 'log2', x: 463, y: 345, width: 78, height: 15 },
-    { name: 'log1', x: 277, y: 494, width: 76, height: 15 },
-    { name: 'e cliff', x: 204, y: 243, width: 7, height: 234 },
-    { name: 'n cliff', x: 2, y: 238, width: 209, height: 12 },
-    { name: 's cliff', x: 169, y: 454, width: 41, height: 22 },
-    { name: 'little rock', x: 93, y: 535, width: 41, height: 10 },
-    { name: 'image palm cluster', x: 786, y: 308, width: 175, height: 63 },
-    { name: 'top pole', x: 878, y: 485, width: 429, height: 15 },
-    { name: 'dock poles and rope', x: 874, y: 371, width: 311, height: 15 },
-    { name: 'dock poles and rope', x: 1186, y: 357, width: 127, height: 15 },
-  ],
-  transitions: [{ name: 'to-beach1', x: 0, y: 247, width: 90, height: 361 }],
-  dock:        [{ name: '', x: 872, y: 393, width: 437, height: 82 }],
-};
+import fallback from '../data/coast-backup.json';
 
 type Beach = 1 | 2 | 3;
-const fallback = { 1: BEACH1_FALLBACK, 2: BEACH2_FALLBACK, 3: BEACH3_FALLBACK };
 
 export function beachMap(scene: Phaser.Scene, id: Beach): TMXMapData {
   const key = `tmx-beach${id}`;
   const xml = scene.cache.text.get(key);
   const parsed = xml && parseTMX(xml);
-  const map = parsed?.walkable?.length ? parsed : fallback[id];
+  const valid = parsed && parsed.walkable.length && parsed.fishing.length &&
+    parsed.colliders.length && (id !== 2 || parsed.dock.length) &&
+    fallback[id].transitions.every(exit => parsed.transitions.some(t => t.name === exit.name));
+  const map = valid ? parsed : fallback[id];
   scene.registry.set(key, map);
   return map;
 }

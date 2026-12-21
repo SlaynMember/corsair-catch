@@ -1,10 +1,12 @@
+import { FISHING_ZONES, rollFishFromZone } from '../data/fishing-zones';
+import { REEF } from '../data/storm-reef';
 import Phaser from 'phaser';
 import type { FishInstance } from '../data/fish-db';
 import { CREST, DREAD_CORSAIR, REEL_RADIUS, STORM_POOL, corsairParty, landed, reefFish, reelPosition } from '../data/storm-reef';
 import { playSfx, warmAudio } from '../systems/Audio';
 import { queueFish, queuePlayer } from '../systems/GameAssets';
 import MobileInput from '../systems/MobileInput';
-import { saveFromScene } from '../systems/SaveSystem';
+import { saveFromScene, watchPosition } from '../systems/SaveSystem';
 import { makeInteractive } from '../ui/UIFactory';
 
 type Mode = 'pier' | 'cast' | 'bite' | 'result' | 'challenge' | 'battle' | 'leaving';
@@ -34,15 +36,29 @@ export default class StormReefScene extends Phaser.Scene {
 
   constructor() { super({ key: 'StormReef' }); }
 
+  private get port(): string {
+    const name = this.registry.get('port');
+    return ['Coral Atoll','Treasure Cove','Skull Island'].includes(name) ? name : REEF;
+  }
+
+  private get pool() {
+    switch (this.port) {
+      case 'Coral Atoll': return FISHING_ZONES.coral_reef;
+      case 'Treasure Cove': return FISHING_ZONES.dock;
+      case 'Skull Island': return FISHING_ZONES.deep_water;
+      default: return STORM_POOL;
+    }
+  }
+
   preload() {
     this.load.image('storm-pier', '/backgrounds/storm-reef.png');
     this.load.image('corsair-captain', '/sprites/evil-pirate/south.png');
     this.load.svg(CREST, '/sprites/items/storm-crest.svg');
     queuePlayer(this.load);
-    queueFish(this, STORM_POOL.fishPool.map(f => f.textureKey), this.party);
+    queueFish(this, this.pool.fishPool.map(f => f.textureKey), this.party);
     // Show the ocean until the pier has arrived on a slow connection.
     this.cameras.main.setBackgroundColor(0x171933);
-    this.text(640, 360, 'Mooring at Storm Reef…', 36);
+    this.text(640, 360, `Mooring at ${this.port}…`, 36);
   }
 
   private get party(): FishInstance[] { return this.registry.get('party') ?? []; }
@@ -53,8 +69,11 @@ export default class StormReefScene extends Phaser.Scene {
     this.mode = 'pier';
     this.playtime = this.registry.get('playtime') ?? 0;
     this.elapsed = 0;
-    this.add.image(640, 360, 'storm-pier').setDisplaySize(1280, 720);
-    this.text(640, 56, 'STORM REEF', 39, GOLD, 'PixelPirate');
+    this.registry.set('port', this.port);
+    const pier = this.add.image(640, 360, 'storm-pier').setDisplaySize(1280, 720);
+    if (this.port !== REEF) pier.setTint(this.port === 'Skull Island' ? 0xff978a :
+      this.port === 'Coral Atoll' ? 0x91ffdc : 0xffda80);
+    this.text(640, 56, this.port.toUpperCase(), 39, GOLD, 'PixelPirate');
     this.roster = this.text(640, 104, '', 33, FOAM);
     this.crest = this.add.image(917, 55, CREST).setDisplaySize(68,68);
     this.updateRoster();
@@ -64,10 +83,18 @@ export default class StormReefScene extends Phaser.Scene {
     makeInteractive(sail, { onClick: () => this.back() });
 
     this.player = this.add.sprite(520, 438, 'pirate-idle-south-0').setDisplaySize(96,96);
-    const captain = this.add.image(CAPTAIN_X, 420, 'corsair-captain').setDisplaySize(112,112);
-    this.tweens.add({ targets: captain, y: 416, yoyo: true, repeat: -1, duration: 1060, ease: 'Sine.easeInOut' });
-    this.text(CAPTAIN_X, 348, 'Dread Corsair', 31, GOLD);
-    this.text(520, 507, '▼  STORM WATERS  ▼', 26, FOAM);
+    const position = this.registry.get('_resumePoint');
+    this.registry.remove('_resumePoint');
+    if (position && Number.isFinite(position.x) && Number.isFinite(position.y) &&
+        position.x >= 92 && position.x <= CAPTAIN_X-70 && position.y >= 391 && position.y <= 471) {
+      this.player.setPosition(position.x, position.y);
+    }
+    if (this.port === REEF) {
+      const captain = this.add.image(CAPTAIN_X, 420, 'corsair-captain').setDisplaySize(112,112);
+      this.tweens.add({ targets: captain, y: 416, yoyo: true, repeat: -1, duration: 1060, ease: 'Sine.easeInOut' });
+      this.text(CAPTAIN_X, 348, 'Dread Corsair', 31, GOLD);
+    }
+    this.text(520, 507, `▼  ${this.pool.name.toUpperCase()}  ▼`, 26, FOAM);
     this.add.rectangle(640, 627, 876, 74, 0x13162e, .94).setStrokeStyle(3, 0xe4ac60);
     this.prompt = this.text(640, 627, '', 34);
     this.mobile = new MobileInput(this);
@@ -83,6 +110,7 @@ export default class StormReefScene extends Phaser.Scene {
     });
     warmAudio(this);
     this.cameras.main.fadeIn(350);
+    watchPosition(this, this.player, () => this.playtime);
     this.ready = true;
   }
 
@@ -94,7 +122,7 @@ export default class StormReefScene extends Phaser.Scene {
 
   private updateRoster() {
     this.crest?.setVisible(this.progress.badge);
-    const goal = this.progress.badge ? 'Storm Crest earned' : this.progress.landedCatch ? 'Duel the captain to the right' : 'Land a reef fish to earn a duel';
+    const goal = this.port !== REEF ? 'Fishing pier' : this.progress.badge ? 'Storm Crest earned' : this.progress.landedCatch ? 'Duel the captain to the right' : 'Land a reef fish to earn a duel';
     this.roster?.setText(`Crew ${this.party.length}/6    •    ${goal}`);
   }
 
@@ -126,7 +154,7 @@ export default class StormReefScene extends Phaser.Scene {
     const frame = Math.floor(this.elapsed / (dx || dy ? 105 : 195)) % 4;
     this.player.setTexture(`pirate-${dx || dy ? 'run-' + dir : 'idle-south'}-${frame}`);
 
-    const atCaptain = this.player.x >= 825;
+    const atCaptain = this.port === REEF && this.player.x >= 825;
     const label = atCaptain ? 'DUEL' : 'CAST';
     this.mobile?.setActionLabel(label);
     const button = touch ? label : 'SPACE';
@@ -136,7 +164,8 @@ export default class StormReefScene extends Phaser.Scene {
         : 'Move left and catch a fish before the duel');
       if (action && this.progress.landedCatch) this.offerDuel();
     } else {
-      this.prompt?.setText(`${button}  •  Cast off the pier      |      Walk right to the captain`);
+      this.prompt?.setText(`${button}  •  Cast off the pier` +
+        (this.port === REEF ? '      |      Walk right to the captain' : '      |      Sail to return to your ship'));
       if (action) this.cast();
     }
   }
@@ -200,7 +229,7 @@ export default class StormReefScene extends Phaser.Scene {
         this.add.rectangle(0, 2, 494, 46, 0x382843).setStrokeStyle(3, 0xcca15c),
         this.add.rectangle(this.zone, 2, REEL_RADIUS*2, 40, 0x179a71).setStrokeStyle(3, 0x8fffc5),
         this.text(this.zone, 2, 'REEL', 24), this.marker,
-        this.text(0, 73, 'Storm Waters', 28, FOAM),
+        this.text(0, 73, this.pool.name, 28, FOAM),
       ]);
       return;
     }
@@ -221,11 +250,11 @@ export default class StormReefScene extends Phaser.Scene {
   }
 
   private landFish() {
-    const fish = reefFish();
+    const fish = reefFish(rollFishFromZone(this.pool));
     const joined = this.party.length < 6;
     if (joined) this.registry.set('party', [...this.party, fish]);
     this.registry.inc('fishCaughtTotal', 1);
-    this.registry.set('stormReef', { ...this.progress, landedCatch: true });
+    if (this.port === REEF) this.registry.set('stormReef', { ...this.progress, landedCatch: true });
     const saved = this.checkpoint();
     const panel = this.openPanel('result');
     const art = this.add.image(-256, 0, String(fish.speciesId));
@@ -288,9 +317,8 @@ export default class StormReefScene extends Phaser.Scene {
   }
 
   private checkpoint() {
-    // Continue uses a safe home berth. Pier coordinates belong to a different map.
     this.registry.set('playtime', this.playtime);
-    return saveFromScene(this, {x: 62, y: 460}, true, this.playtime);
+    return saveFromScene(this, this.player, true, this.playtime);
   }
 
   private leave() {

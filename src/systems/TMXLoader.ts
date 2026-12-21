@@ -179,6 +179,23 @@ export function parseTMX(xmlString: string): TMXMapData {
     }
   }
 
+  // Tiled objects use original image pixels. Phaser stretches each beach to the viewport.
+  const image = doc.querySelector('imagelayer image');
+  const sx = 1280 / (Number(image?.getAttribute('width')) || 1280);
+  const sy = 720 / (Number(image?.getAttribute('height')) || 720);
+  for (const layer of Object.values(result) as TMXZone[][]) {
+    for (const zone of layer) {
+      const box = isPolygon(zone) ? zone.bounds : zone;
+      box.x = Math.round(box.x * sx);
+      box.y = Math.round(box.y * sy);
+      box.width = Math.round(box.width * sx);
+      box.height = Math.round(box.height * sy);
+      if (isPolygon(zone)) for (const pt of zone.points) {
+        pt.x *= sx;
+        pt.y *= sy;
+      }
+    }
+  }
   return result;
 }
 

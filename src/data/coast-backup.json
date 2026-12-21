@@ -1,0 +1,78 @@
+{
+  "1": {
+    "walkable": [
+      {"name": "beach", "x": 0, "y": 312, "width": 1280, "height": 227}
+    ],
+    "fishing": [
+      {"name": "south shore", "x": 0, "y": 514, "width": 1280, "height": 38}
+    ],
+    "colliders": [
+      {"name": "palm-left", "x": 96, "y": 384, "width": 34, "height": 14},
+      {"name": "palm-right", "x": 1074, "y": 380, "width": 30, "height": 18},
+      {"name": "rock1", "x": 198, "y": 484, "width": 47, "height": 18},
+      {"name": "rock2", "x": 566, "y": 487, "width": 50, "height": 15},
+      {"name": "rock3", "x": 936, "y": 482, "width": 51, "height": 16},
+      {"name": "crate stack", "x": 1134, "y": 372, "width": 82, "height": 44}
+    ],
+    "transitions": [
+      {"name": "to-beach2", "x": 1230, "y": 310, "width": 50, "height": 230},
+      {"name": "to-beach3", "x": 0, "y": 310, "width": 34, "height": 230}
+    ],
+    "dock": []
+  },
+  "2": {
+    "walkable": [
+      {"name": "grass", "x": 0, "y": 240, "width": 192, "height": 240},
+      {"name": "bank", "x": 0, "y": 450, "width": 222, "height": 108},
+      {"name": "beach", "x": 182, "y": 300, "width": 662, "height": 207}
+    ],
+    "fishing": [
+      {"name": "pier end", "x": 1144, "y": 368, "width": 70, "height": 64},
+      {"name": "south shore", "x": 180, "y": 481, "width": 664, "height": 31}
+    ],
+    "colliders": [
+      {"name": "log", "x": 264, "y": 460, "width": 74, "height": 14},
+      {"name": "driftwood", "x": 425, "y": 324, "width": 74, "height": 16},
+      {"name": "palms", "x": 716, "y": 300, "width": 110, "height": 40},
+      {"name": "pier north", "x": 835, "y": 350, "width": 374, "height": 20},
+      {"name": "pier south", "x": 835, "y": 431, "width": 374, "height": 16},
+      {"name": "crates", "x": 750, "y": 450, "width": 40, "height": 44},
+      {"name": "rocks", "x": 535, "y": 482, "width": 41, "height": 16},
+      {"name": "bank stone", "x": 86, "y": 497, "width": 39, "height": 12}
+    ],
+    "transitions": [
+      {"name": "to-beach1", "x": 0, "y": 240, "width": 42, "height": 318}
+    ],
+    "dock": [
+      {"name": "pier", "x": 812, "y": 370, "width": 398, "height": 61}
+    ]
+  },
+  "3": {
+    "walkable": [
+      {"name": "sand", "x": 366, "y": 519, "width": 914, "height": 67},
+      {"name": "cave", "x": 858, "y": 406, "width": 422, "height": 154},
+      {"name": "west beach", "x": 230, "y": 344, "width": 177, "height": 153},
+      {"name": "ramp", "x": 352, "y": 421, "width": 138, "height": 139},
+      {"name": "plateau", "x": 395, "y": 250, "width": 338, "height": 198},
+      {"name": "lower bank", "x": 447, "y": 502, "width": 424, "height": 46}
+    ],
+    "fishing": [
+      {"name": "south shore", "x": 355, "y": 558, "width": 850, "height": 38},
+      {"name": "west shore", "x": 220, "y": 368, "width": 47, "height": 87}
+    ],
+    "colliders": [
+      {"name": "cliff", "x": 866, "y": 258, "width": 414, "height": 150},
+      {"name": "trees", "x": 729, "y": 250, "width": 120, "height": 173},
+      {"name": "palm", "x": 460, "y": 273, "width": 94, "height": 45},
+      {"name": "log", "x": 251, "y": 462, "width": 74, "height": 16},
+      {"name": "ledge", "x": 493, "y": 463, "width": 194, "height": 41},
+      {"name": "palm roots", "x": 726, "y": 441, "width": 109, "height": 77},
+      {"name": "bank rocks", "x": 459, "y": 485, "width": 38, "height": 28},
+      {"name": "cave palms", "x": 1212, "y": 404, "width": 66, "height": 55}
+    ],
+    "transitions": [
+      {"name": "to-beach1", "x": 1210, "y": 406, "width": 70, "height": 183}
+    ],
+    "dock": []
+  }
+}

@@ -1,65 +1,33 @@
-<?xml version='1.0' encoding='utf-8'?>
-<map version="1.10" tiledversion="1.12.0" orientation="orthogonal" renderorder="right-down" width="86" height="48" tilewidth="16" tileheight="16" infinite="0" nextlayerid="7" nextobjectid="50">
+<?xml version="1.0" encoding="UTF-8"?>
+<map version="1.10" tiledversion="1.12.0" orientation="orthogonal" renderorder="right-down" width="86" height="48" tilewidth="16" tileheight="16" infinite="0" nextlayerid="7" nextobjectid="18">
  <imagelayer id="1" name="background">
-  <image source="../backgrounds/beach3-bg.png" width="1376" height="768" />
+  <image source="../backgrounds/beach3-bg.png" width="1376" height="768"/>
  </imagelayer>
- <objectgroup color="#00ff00" id="2" name="walkable">
-  <!-- Main sandy beach area (lower portion, wide curved beach) -->
-  <object id="3" name="main-beach" x="200" y="470" width="850" height="150" />
-  <!-- Grassy plateau (upper-center flat area with bushes at edges) -->
-  <object id="9" name="grass-plateau" x="440" y="285" width="340" height="180" />
-  <!-- Sand path connecting beach to grass (left side ramp up) -->
-  <object id="10" name="left-path" x="310" y="390" width="140" height="90" />
-  <!-- Right side sand path toward cave entrance -->
-  <object id="11" name="cave-path" x="900" y="440" width="180" height="100" />
-  <!-- Cave entrance area (in front of the dark cave opening) -->
-  <object id="12" name="cave-entrance" x="1050" y="420" width="130" height="120" />
-  <!-- Narrow sand strip along bottom-right, connects beach to cave path -->
-  <object id="13" name="south-sand" x="1050" y="530" width="200" height="80" />
-  <!-- Small connection between grass plateau and cave path -->
-  <object id="14" name="east-bridge" x="770" y="380" width="140" height="70" />
+ <objectgroup id="2" name="walkable">
+  <object id="1" name="sand" x="393.45000" y="553.60000" width="982.55000" height="71.46667"/>
+  <object id="2" name="cave" x="922.35000" y="433.06667" width="453.65000" height="164.26667"/>
+  <object id="3" name="west beach" x="247.25000" y="366.93333" width="190.27500" height="163.20000"/>
+  <object id="4" name="ramp" x="378.40000" y="449.06667" width="148.35000" height="148.26667"/>
+  <object id="5" name="plateau" x="424.62500" y="266.66667" width="363.35000" height="211.20000"/>
+  <object id="6" name="lower bank" x="480.52500" y="535.46667" width="455.80000" height="49.06667"/>
  </objectgroup>
- <objectgroup color="#ff0000" id="3" name="colliders">
-  <!-- Top boundary of grassy plateau (bushes/trees along top edge) -->
-  <object id="21" x="435" y="265" width="350" height="22" />
-  <!-- Left cliff/tree line (prevents walking into shipwreck water) -->
-  <object id="22" x="195" y="280" width="120" height="120" />
-  <!-- Bushes along bottom-left of grass plateau -->
-  <object id="23" x="440" y="460" width="90" height="20" />
-  <!-- Bushes along bottom-center of grass plateau -->
-  <object id="24" x="560" y="455" width="80" height="20" />
-  <!-- Vegetation between grass and beach (left side, blocks shortcut) -->
-  <object id="40" x="440" y="475" width="160" height="15" />
-  <!-- Vegetation between grass and beach (center-right, blocks shortcut) -->
-  <object id="41" x="650" y="465" width="120" height="15" />
-  <!-- Rock cluster on beach (lower left) -->
-  <object id="25" x="300" y="560" width="40" height="25" />
-  <!-- Palm trees right of grass (blocks direct east walk at grass level) -->
-  <object id="26" x="785" y="285" width="30" height="100" />
-  <!-- Large rock formation around cave (upper right, the stone cliff) -->
-  <object id="27" x="1000" y="280" width="280" height="140" />
-  <!-- Rock face right of cave entrance -->
-  <object id="28" x="1180" y="400" width="80" height="80" />
-  <!-- Driftwood/log on lower beach -->
-  <object id="29" x="340" y="570" width="50" height="15" />
-  <!-- Bush cluster between cave path and south sand -->
-  <object id="30" x="1000" y="540" width="55" height="20" />
-  <!-- Water boundary along bottom of beach -->
-  <object id="42" x="200" y="615" width="850" height="20" />
-  <!-- Water boundary along left shore -->
-  <object id="43" x="200" y="460" width="115" height="160" />
-  <!-- Block gap between grass-plateau and cave-path (rocky area) -->
-  <object id="44" x="810" y="380" width="95" height="65" />
+ <objectgroup id="3" name="fishing">
+  <object id="7" name="south shore" x="381.62500" y="595.20000" width="913.75000" height="40.53333"/>
+  <object id="8" name="west shore" x="236.50000" y="392.53333" width="50.52500" height="92.80000"/>
  </objectgroup>
- <objectgroup color="#0088ff" id="4" name="transitions">
-  <!-- To Beach 1: right edge of map, accessible from south-sand / cave-entrance area -->
-  <object id="45" name="to-beach1" x="1230" y="460" width="30" height="130" />
+ <objectgroup id="4" name="colliders">
+  <object id="9" name="cliff" x="930.95000" y="275.20000" width="445.05000" height="160.00000"/>
+  <object id="10" name="trees" x="783.67500" y="266.66667" width="129.00000" height="184.53333"/>
+  <object id="11" name="palm" x="494.50000" y="291.20000" width="101.05000" height="48.00000"/>
+  <object id="12" name="log" x="269.82500" y="492.80000" width="79.55000" height="17.06667"/>
+  <object id="13" name="ledge" x="529.97500" y="493.86667" width="208.55000" height="43.73333"/>
+  <object id="14" name="palm roots" x="780.45000" y="470.40000" width="117.17500" height="82.13333"/>
+  <object id="15" name="bank rocks" x="493.42500" y="517.33333" width="40.85000" height="29.86667"/>
+  <object id="16" name="cave palms" x="1302.90000" y="430.93333" width="70.95000" height="58.66667"/>
  </objectgroup>
- <objectgroup color="#aaffff" id="5" name="fishing">
-  <!-- Shore fishing along the southern water edge -->
-  <object id="19" x="200" y="610" width="700" height="50" />
-  <!-- Water edge on the left shore (near shipwreck) -->
-  <object id="20" x="200" y="460" width="110" height="160" />
+ <objectgroup id="5" name="transitions">
+  <object id="17" name="to-beach1" x="1300.75000" y="433.06667" width="75.25000" height="195.20000"/>
  </objectgroup>
- <objectgroup color="#ffcc00" id="6" name="dock" />
+ <objectgroup id="6" name="dock">
+ </objectgroup>
 </map>

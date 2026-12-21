@@ -1,3 +1,5 @@
+import { bindCoast } from '../systems/Coast';
+import { watchPosition } from '../systems/SaveSystem';
 import { playSfx, warmAudio } from '../systems/Audio';
 import { beachMap, queueBeach, queueShips } from '../systems/GameAssets';
 import { FishInstance, FISH_SPECIES } from '../data/fish-db';
@@ -306,24 +308,14 @@ export default class BeachScene extends Phaser.Scene {
     }
 
     // ── Player ────────────────────────────────────────────────────────────
-    const wb = this.walkBounds;
     let spawnX = W / 2;
-    if (this.spawnFrom === 'right') spawnX = wb.x + wb.width - 40;
-    else if (this.spawnFrom === 'sailing' || this.spawnFrom === 'left') spawnX = wb.x + 60; // far enough right to clear to-beach3 zone
+    if (this.spawnFrom === 'right') spawnX = 1190;
+    else if (this.spawnFrom === 'sailing' || this.spawnFrom === 'left') spawnX = 62; // far enough right to clear to-beach3 zone
     else if (this.spawnFrom === 'whiteout') spawnX = W / 2; // center of beach after blacking out
     this.player = this.physics.add.sprite(spawnX, 460, 'pirate-idle-south-0');
     this.player.setDisplaySize(64, 64);
     this.player.setDepth(5);
 
-    // Physics body = small box at feet (16×8), offset to bottom of sprite
-    // Native sprite is 32×32 displayed at 64×64. Feet are at ~row 28/32 = 56/64px
-    const body = this.player.body as Phaser.Physics.Arcade.Body;
-    body.setSize(16, 8);        // small collision box at feet
-    body.setOffset(8, 28);      // offset to bottom of native 32×32 sprite (feet area)
-
-    // World bounds from TMX walkable bounding rect
-    this.player.setCollideWorldBounds(true);
-    this.physics.world.setBounds(wb.x, wb.y, wb.width, wb.height);
     this.physics.add.collider(this.player, this.palmColliders);
 
     // ── Shadow (at character feet: sprite center + 16px) ──────────────────
@@ -455,6 +447,9 @@ export default class BeachScene extends Phaser.Scene {
       this.events.once('shutdown', () => this.load.off('filecomplete', shipLoaded));
     }
     warmAudio(this);
+    bindCoast(this, this.player, this.tmx, { x:spawnX, y:460 });
+    this.shadow?.setPosition(this.player.x, this.player.y + 16);
+    watchPosition(this, this.player, () => this.playtime);
     this.ready = true;
 
     // Show whiteout recovery dialogue
@@ -625,17 +620,20 @@ export default class BeachScene extends Phaser.Scene {
     this.drawRock(1080, 500, 'env-rocks-sm', -20);
     this.drawRock(780, 505, 'env-rocks-med', 30);
 
-    // "← COVE" hint on left side — hidden until starter fish is picked
-    this.sailHint = this.add.text(100, 460, '\u2190 COVE', {
+    this.add.text(1203, 438, 'PIER →', {
+      fontFamily: 'PokemonDP, monospace', fontSize: '26px',
+      color: '#ffe066', stroke: '#2c1011', strokeThickness: 3,
+    }).setOrigin(0.5).setDepth(6);
+    this.sailHint = this.add.text(71, 420, '\u2190 COVE', {
       fontFamily: 'PokemonDP, monospace', fontSize: '24px',
       color: '#ffe066', stroke: '#2c1011', strokeThickness: 3,
-    }).setOrigin(0.5).setDepth(6).setVisible(false);
+    }).setOrigin(0.5).setDepth(6);
 
-    // "▲ FISH" hint below waterline — hidden until starter fish is picked
+    // Shoreline hint
     this.fishHint = this.add.text(W / 2, WATER_TOP + 20, '\u25b2 FISH', {
       fontFamily: 'PokemonDP, monospace', fontSize: '24px',
       color: '#f1fffa', stroke: '#2c1011', strokeThickness: 3,
-    }).setOrigin(0.5).setDepth(6).setVisible(false);
+    }).setOrigin(0.5).setDepth(6);
 
     // Sand details (shells, pebbles, starfish, seaweed)
     this.drawSandDetails();
@@ -1169,8 +1167,14 @@ export default class BeachScene extends Phaser.Scene {
     });
   }
 
-  private confirmStarterPick() {
-    if (!this.starterPickerOpen) return;
+  private ensureCrew() {
+    if (this.starterPicked) return;
+    this.starterSelection = 2;
+    this.confirmStarterPick(true);
+  }
+
+  private confirmStarterPick(automatic = false) {
+    if (!automatic && !this.starterPickerOpen) return;
 
     const starterDefs = [
       { name: 'Emberkoi',    speciesId: 1,  moves: ['flame_jet', 'tackle'],    hp: 55, type: 'Fire'   },
@@ -1219,6 +1223,7 @@ export default class BeachScene extends Phaser.Scene {
 
     saveFromScene(this, this.player, true, this.playtime);
 
+    if (automatic) return;
     // Show dialogue + start tutorial
     const tutDone = this.registry.get('tutorialComplete') ?? false;
     if (!tutDone) {
@@ -1738,7 +1743,15 @@ export default class BeachScene extends Phaser.Scene {
     const name = this.add.text(0, 0, MobileInput.IS_MOBILE ? 'SHIP' : 'SHIP  [P]', {
       fontFamily: 'PixelPirate', fontSize: '26px', color: '#ffe066',
     }).setOrigin(0.5);
-    button.add([bg, name]).setVisible(this.starterPicked);
+    button.add([bg, name]);
+    if (!this.starterPicked) {
+      const note = this.add.text(24, 109, 'Sail with Tidecrawler\nor choose at the chest', {
+        fontFamily:'PokemonDP, monospace', fontSize:'25px', color:'#fff2c0', stroke:'#201327', strokeThickness:4,
+      }).setDepth(20);
+      const sync = () => note.setVisible(!this.starterPicked && button.visible && !this.starterPickerOpen);
+      this.events.on('postupdate', sync);
+      this.events.once('shutdown', () => this.events.off('postupdate', sync));
+    }
     if (this.registry.get('stormReef')?.badge) {
       button.add(this.add.image(134, 0, 'storm-crest').setDisplaySize(66,66));
     }
@@ -1958,16 +1971,18 @@ export default class BeachScene extends Phaser.Scene {
     const b3zone = findTransition('to-beach3', this.tmx.transitions);
     const b2zone = findTransition('to-beach2', this.tmx.transitions);
     const inB3 = b3zone && this.player.x >= b3zone.x && this.player.x <= b3zone.x + b3zone.width &&
-                 this.player.y >= b3zone.y && this.player.y <= b3zone.y + b3zone.height;
+                 this.player.y + 16 >= b3zone.y && this.player.y + 16 <= b3zone.y + b3zone.height;
     const inB2 = b2zone && this.player.x >= b2zone.x && this.player.x <= b2zone.x + b2zone.width &&
-                 this.player.y >= b2zone.y && this.player.y <= b2zone.y + b2zone.height;
+                 this.player.y + 16 >= b2zone.y && this.player.y + 16 <= b2zone.y + b2zone.height;
 
     // Clear cooldown once player has left all transition zones
     if (this.transitionCooldown && !inB3 && !inB2) {
       this.transitionCooldown = false;
     }
 
-    if (!this.transitionCooldown && this.starterPicked && !this.sailTransitioning) {
+    if (!this.transitionCooldown && !this.sailTransitioning && (inB3 || inB2)) {
+      this.ensureCrew();
+      this.registry.set('playtime', this.playtime);
       if (inB3) this.goToBeach3();
       else if (inB2) this.goToBeach2();
     }
@@ -2264,10 +2279,10 @@ export default class BeachScene extends Phaser.Scene {
     }
 
     // Shore fishing — check if player feet overlap any TMX fishing zone
-    // Use +32 (bottom of 64px displayed sprite) for generous overlap with zone
-    const feetY = this.player.y + 32;
+    const feetY = this.player.y + 16;
     const inFishZone = isInZone(px, feetY, this.tmx.fishing);
-    if (this.starterPicked && inFishZone && !this.isFishing) {
+    if (inFishZone && !this.isFishing) {
+      this.ensureCrew();
       if (!this.registry.get('hasRod')) {
         this.openDialogue(['You need a fishing rod first!', 'Pick a starter from the chest — it comes with a rod.']);
         return;
@@ -3089,7 +3104,7 @@ export default class BeachScene extends Phaser.Scene {
   }
 
   private toggleShipSelection() {
-    if (!this.shipOpen && (!this.starterPicked || this.sailTransitioning || this.battlePending ||
+    if (!this.shipOpen && (this.starterPickerOpen || this.sailTransitioning || this.battlePending ||
       this.isFishing || this.invOpen || this.teamOpen || this.dlgOpen || this.talkOpen || this.isPickingUp)) return;
     this.shipOpen = !this.shipOpen;
     this.shipOverlay.setVisible(this.shipOpen);
@@ -3284,7 +3299,7 @@ export default class BeachScene extends Phaser.Scene {
   }
 
   private departOnSelectedShip() {
-    if (!this.shipOpen || !this.starterPicked || this.sailTransitioning) return;
+    if (!this.shipOpen || this.sailTransitioning) return;
     const ship = SHIPS[this.shipCursor];
     if (!ship) return;
     this.toggleShipSelection();
@@ -3292,6 +3307,7 @@ export default class BeachScene extends Phaser.Scene {
       this.openDialogue([`Catch ${getUnlockRequirement(ship.spriteIndex)} fish to unlock ${ship.name}.`]);
       return;
     }
+    this.ensureCrew();
     this.registry.set('selectedShip', ship.spriteIndex);
     this.sailToSea();
   }

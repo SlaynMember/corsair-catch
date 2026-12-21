@@ -1,22 +1,26 @@
-<?xml version='1.0' encoding='utf-8'?>
-<map version="1.10" tiledversion="1.12.0" orientation="orthogonal" renderorder="right-down" width="86" height="48" tilewidth="16" tileheight="16" infinite="0" nextlayerid="12" nextobjectid="34">
- <tileset firstgid="1" source=":/automap-tiles.tsx" />
- <imagelayer id="2" name="background" offsetx="1.24637" offsety="3.39145">
-  <image source="../backgrounds/beach-bg.png" width="1376" height="768" />
+<?xml version="1.0" encoding="UTF-8"?>
+<map version="1.10" tiledversion="1.12.0" orientation="orthogonal" renderorder="right-down" width="86" height="48" tilewidth="16" tileheight="16" infinite="0" nextlayerid="7" nextobjectid="11">
+ <imagelayer id="1" name="background">
+  <image source="../backgrounds/beach-bg.png" width="1376" height="768"/>
  </imagelayer>
- <objectgroup color="#1dff19" id="3" name="walkable" opacity="0.5">
-  <object id="2" name="beach" x="1.24637" y="320.867" width="1372.37" height="226.839" />
+ <objectgroup id="2" name="walkable">
+  <object id="1" name="beach" x="0.00000" y="332.80000" width="1376.00000" height="242.13333"/>
  </objectgroup>
- <objectgroup color="#54e8ff" id="11" name="fishing">
-  <object id="32" name="fishing south" x="2.66667" y="532" width="1222.67" height="65.3333" />
+ <objectgroup id="3" name="fishing">
+  <object id="2" name="south shore" x="0.00000" y="548.26667" width="1376.00000" height="40.53333"/>
  </objectgroup>
- <objectgroup color="#ff0004" id="4" name="colliders">
-  <object id="3" name="palm-left" x="101" y="407" width="38" height="12" />
-  <object id="5" name="palm-mid-right" x="1155" y="402" width="31" height="17" />
-  <object id="31" name="crate stack" x="1218" y="397" width="89" height="44" />
+ <objectgroup id="4" name="colliders">
+  <object id="3" name="palm-left" x="103.20000" y="409.60000" width="36.55000" height="14.93333"/>
+  <object id="4" name="palm-right" x="1154.55000" y="405.33333" width="32.25000" height="19.20000"/>
+  <object id="5" name="rock1" x="212.85000" y="516.26667" width="50.52500" height="19.20000"/>
+  <object id="6" name="rock2" x="608.45000" y="519.46667" width="53.75000" height="16.00000"/>
+  <object id="7" name="rock3" x="1006.20000" y="514.13333" width="54.82500" height="17.06667"/>
+  <object id="8" name="crate stack" x="1219.05000" y="396.80000" width="88.15000" height="46.93333"/>
  </objectgroup>
- <objectgroup color="#3e17ff" id="5" name="transitions">
-  <object id="14" name="to-beach2" x="1224" y="319.333" width="148" height="230.333" />
-  <object id="33" name="to-beach3" x="0" y="319.772" width="30" height="227.367" />
+ <objectgroup id="5" name="transitions">
+  <object id="9" name="to-beach2" x="1322.25000" y="330.66667" width="53.75000" height="245.33333"/>
+  <object id="10" name="to-beach3" x="0.00000" y="330.66667" width="36.55000" height="245.33333"/>
+ </objectgroup>
+ <objectgroup id="6" name="dock">
  </objectgroup>
 </map>

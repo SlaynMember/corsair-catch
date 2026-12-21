@@ -1,3 +1,5 @@
+import { watchPosition } from '../systems/SaveSystem';
+import { makeInteractive } from '../ui/UIFactory';
 import { CREST, REEF } from '../data/storm-reef';
 import { warmAudio } from '../systems/Audio';
 import { SHIPS, ShipBlueprint } from '../data/ship-db';
@@ -147,6 +149,8 @@ export default class SailingScene extends Phaser.Scene {
   private destination: IslandDef;
   private target: { x: number; y: number };
   private berthMarker?: Phaser.GameObjects.Arc;
+  private courseKey?: Phaser.Input.Keyboard.Key;
+  private courseRing?: Phaser.GameObjects.Arc;
   private mapCourse?: Phaser.GameObjects.Graphics;
   private mapCoords?: Phaser.GameObjects.Text;
   private dockText?: Phaser.GameObjects.Text;
@@ -208,7 +212,8 @@ export default class SailingScene extends Phaser.Scene {
   // CREATE
   // ═══════════════════════════════════════════════════════════════════════════
   preload() {
-    const index = String(this.registry.get('selectedShip') ?? 0).padStart(2, '0');
+    const choice = this.registry.get('selectedShip');
+    const index = String(SHIPS.find(s => s.spriteIndex === choice)?.spriteIndex ?? 0).padStart(2, '0');
     this.load.image(`ship-${index}`, `/sprites/ships/ship-${index}.png`);
   }
 
@@ -254,14 +259,25 @@ export default class SailingScene extends Phaser.Scene {
     const sprIdx = String(this.shipData.spriteIndex).padStart(2, '0');
     const texKey = `ship-${sprIdx}`;
     const reef = ISLANDS.find(isl => isl.name === REEF);
-    this.destination = data?.fromReef ? ISLANDS[0] : reef;
+    const resume = this.registry.get('_resumePoint');
+    this.registry.remove('_resumePoint');
+    this.destination = (resume && ISLANDS.find(i => i.name === resume.course)) || (data?.fromReef ? ISLANDS[0] : reef);
+    this.registry.set('course', this.destination.name);
     this.currentDir = data?.fromReef ? 'south' : 'north';
     this.target = this.getDockTip(this.destination);
     this.berthMarker = this.add.circle(this.target.x, this.target.y, DOCK_PROXIMITY, GOLD, .08)
       .setStrokeStyle(4, GOLD, .85).setDepth(8);
     this.tweens.add({ targets: this.berthMarker, alpha: .5, yoyo:true, repeat:-1, duration:850 });
-    const berth = this.getDockTip(data?.fromReef ? reef : ISLANDS[0]);
-    this.ship = this.physics.add.sprite(berth.x + (data?.fromReef ? 35 : 0), berth.y, texKey);
+    const origin = data?.fromReef ? ISLANDS.find(i => i.name === this.registry.get('port')) ?? reef : ISLANDS[0];
+    const berth = this.getDockTip(origin);
+    const offshore = data?.fromReef ? 35 : 0;
+    const safe = resume && Number.isFinite(resume.x) && Number.isFinite(resume.y) &&
+      resume.x >= 32 && resume.x <= WORLD_W - 32 && resume.y >= 32 && resume.y <= WORLD_H - 32 &&
+      ISLANDS.every(i => Math.hypot(Math.max(0, Math.abs(i.wx-resume.x)-32),
+        Math.max(0, Math.abs(i.wy-resume.y)-32)) >= i.radius*.75);
+    this.ship = this.physics.add.sprite(
+      safe ? resume.x : berth.x + offshore * Math.sign(berth.x-origin.wx),
+      safe ? resume.y : berth.y + offshore * Math.sign(berth.y-origin.wy), texKey);
     if (this.registry.get('stormReef')?.badge) {
       this.crest = this.add.image(this.ship.x, this.ship.y - 55, CREST).setDisplaySize(46,46).setDepth(11);
     }
@@ -307,6 +323,8 @@ export default class SailingScene extends Phaser.Scene {
     this.cameras.main.fadeIn(500, 0, 0, 0);
 
     warmAudio(this);
+    this.courseKey = this.input.keyboard?.addKey('Q');
+    watchPosition(this, this.ship);
     this.ready = true;
   }
 
@@ -768,6 +786,16 @@ export default class SailingScene extends Phaser.Scene {
   }
 
   // ── Get dock tip position (where the ship should approach) ──────────────
+  private cycleCourse() {
+    if (!this.ready || this.transitioning) return;
+    this.destination = ISLANDS[(ISLANDS.indexOf(this.destination)+1) % ISLANDS.length];
+    this.target = this.getDockTip(this.destination);
+    this.registry.set('course', this.destination.name);
+    this.courseRing?.setPosition(W-MAP_SIZE-MAP_PAD+this.target.x/WORLD_W*MAP_SIZE,
+      50+MAP_PAD+this.target.y/WORLD_H*MAP_SIZE);
+    this.berthMarker?.setPosition(this.target.x, this.target.y);
+  }
+
   private getDockTip(isl: IslandDef): { x: number; y: number } {
     const dockLen = 50;
     switch (isl.dockSide) {
@@ -833,7 +861,11 @@ export default class SailingScene extends Phaser.Scene {
       stroke: '#000000',
       strokeThickness: 2,
     }).setOrigin(0.5, 0);
-    this.hudContainer.add(this.hudCoords);
+    const course = this.add.rectangle(W/2, 30, 524, 60, 0x163a47, .68);
+    course.setStrokeStyle(2, GOLD, .7);
+    this.hudCoords.setY(12);
+    this.hudContainer.add([course, this.hudCoords]);
+    makeInteractive(course, { onClick: () => this.cycleCourse() });
 
     // Compass (center-right)
     this.hudCompass = this.add.text(W / 2 + 281, 8, 'N', {
@@ -860,8 +892,8 @@ export default class SailingScene extends Phaser.Scene {
     this.hudContainer.add(hintBar);
 
     const hintStr = MobileInput.IS_MOBILE
-      ? 'Drag left side to sail    •    Hold BOOST for speed    •    Gold ring marks the dock'
-      : 'WASD  Sail    •    SHIFT  Boost    •    Gold ring marks the dock    •    ESC  Home';
+      ? 'Drag left side to sail    •    Hold BOOST for speed    •    Tap heading to change course'
+      : 'WASD  Sail    •    SHIFT  Boost    •    Q  Course    •    ESC  Home';
     const hintText = this.add.text(W / 2, H - 2, hintStr, {
       fontFamily: 'PokemonDP, monospace',
       fontSize: '24px',
@@ -898,7 +930,7 @@ export default class SailingScene extends Phaser.Scene {
     }
 
     this.mapCourse = this.add.graphics();
-    const ring = this.add.circle(mx + this.target.x / WORLD_W * MAP_SIZE,
+    const ring = this.courseRing = this.add.circle(mx + this.target.x / WORLD_W * MAP_SIZE,
       my + this.target.y / WORLD_H * MAP_SIZE, 9).setStrokeStyle(3, GOLD);
     this.minimapShipDot = this.add.rectangle(mx, my, 9, 9, 0xffffff).setStrokeStyle(2, 0x0a3346);
     // Preserve absolute world coordinates alongside the relative course.
@@ -915,6 +947,8 @@ export default class SailingScene extends Phaser.Scene {
   update(_time: number, delta: number) {
     if (!this.ready || !this.ship || this.transitioning) return;
 
+    this.registry.inc('playtime', delta / 1000);
+    if (this.courseKey && Phaser.Input.Keyboard.JustDown(this.courseKey)) this.cycleCourse();
     // ── ESC → return to beach ──────────────────────────────────────────────
     if (Phaser.Input.Keyboard.JustDown(this.escKey)) {
       this.returnToBeach();
@@ -1129,15 +1163,9 @@ export default class SailingScene extends Phaser.Scene {
       this.cameras.main.once('camerafadeoutcomplete', () => {
         this.mobileInput?.destroy();
         this.mobileInput = undefined;
-        if (isl.name === REEF) {
-          this.scene.start('StormReef');
-        } else if (isl.name === 'Home Beach') {
-          this.scene.start('Beach', { from: 'sailing' });
-        } else {
-          // Future: this.scene.start('IslandScene', { island: isl.name });
-          // For now, return to beach with island data passed
-          this.scene.start('Beach', { from: 'sailing', arrivedFrom: isl.name });
-        }
+        this.registry.set('port', isl.name);
+        if (isl.name === 'Home Beach') this.scene.start('Beach', { from:'sailing' });
+        else this.scene.start('StormReef');
       });
     });
   }
@@ -1167,7 +1195,7 @@ export default class SailingScene extends Phaser.Scene {
     const east = Math.abs(dx) < 32 ? '' : `${dx > 0 ? 'E' : 'W'} ${Math.abs(dx)}`;
     const north = Math.abs(dy) < 32 ? '' : `${dy > 0 ? 'S' : 'N'} ${Math.abs(dy)}`;
     const course = this.nearestDockIsland === this.destination ? 'In reach' : `${east}  ${north}`;
-    this.hudCoords.setText(`${this.destination.name}  •  ${course}`);
+    this.hudCoords.setText(`${this.destination.name}  •  ${course}  ›`);
     this.hudCompass.setText(DIR_LABELS[this.currentDir] ?? 'N');
   }
 

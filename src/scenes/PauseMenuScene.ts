@@ -194,8 +194,8 @@ export default class PauseMenuScene extends Phaser.Scene {
       case 'save': {
         // Grab the calling scene and save
         const beach = this.scene.get(this.callingScene) as any;
-        if (beach?.player && beach?.starterPicked !== undefined) {
-          saveFromScene(beach, beach.player, beach.starterPicked, beach.playtime ?? 0);
+        if (beach?.player) {
+          saveFromScene(beach, beach.player, beach.starterPicked ?? this.registry.get('starterPicked'), beach.playtime ?? this.registry.get('playtime') ?? 0);
           // Flash the save button gold briefly
           const btn = this.buttons.find(b => b.action === 'save');
           if (btn) {

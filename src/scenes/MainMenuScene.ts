@@ -1,3 +1,4 @@
+import { restoreVoyage } from '../systems/SaveSystem';
 import { queueBeach } from '../systems/GameAssets';
 import { hasSave, loadGame, deleteSave, resetVoyage } from '../systems/SaveSystem';
 
@@ -151,14 +152,10 @@ export default class MainMenuScene extends Phaser.Scene {
       transitioning = true;
       const enter = () => {
         progress.setText('');
+        let destination = 'Beach';
         if (action === 'continue') {
           const save = loadGame();
-          if (save) {
-            resetVoyage(this.registry);
-            this.registry.set('_pendingSave', save);
-            this.registry.set('party', save.party);
-            this.registry.set('inventory', save.inventory);
-          }
+          if (save) destination = restoreVoyage(this.registry, save);
         } else {
           deleteSave();
           resetVoyage(this.registry);
@@ -166,7 +163,7 @@ export default class MainMenuScene extends Phaser.Scene {
         // Dreamy white fade-out instead of black
         this.cameras.main.fadeOut(600, 255, 255, 255);
         this.cameras.main.once('camerafadeoutcomplete', () => {
-          this.scene.start('Beach');
+          this.scene.start(destination, { from:'continue' });
         });
       };
       if (homeReady) enter();

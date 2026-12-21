@@ -1,5 +1,12 @@
 # GSD State
 
+## Chart repairs for review
+
+- `codex/chart-repairs` from `63ee7b5`. Keep this checkpoint separate from the subsequent crew work. No default branch or production change.
+- [Draft](https://6b28b60e2e4911102116322c--corsair-catch-demo.netlify.app/) and [inventory and reproduction instructions](../CHARTS.md).
+- Chart changes cover both shore exits, fishing surfaces, shared hull and foot checks, fallback maps and resumable ports. The chest is optional. Leaving or casting without picking a fish provisions Tidecrawler and a rod.
+- The new `e2e/charts.spec.ts` includes a fresh five-port keyboard voyage and separate seeded migration and coast checks. Continue upgrades the existing slot in place. Physical handset testing remains open.
+
 ## Mobile review branch
 
 - `codex/mobile-storm-reef` starts at `9dd3ec83`. Keep production on `master` pending independent preview review.

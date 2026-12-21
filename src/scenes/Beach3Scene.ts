@@ -1,3 +1,6 @@
+import { makeInteractive } from '../ui/UIFactory';
+import { bindCoast } from '../systems/Coast';
+import { watchPosition } from '../systems/SaveSystem';
 import { playSfx, warmAudio } from '../systems/Audio';
 import { beachMap, queueBeach } from '../systems/GameAssets';
 import { FishInstance, FISH_SPECIES } from '../data/fish-db';
@@ -136,6 +139,8 @@ export default class Beach3Scene extends Phaser.Scene {
   create(data?: { from?: string }) {
     this.ready = false;
     this.sceneTransitioning = false;
+    this.invOpen = this.teamOpen = this.isFishing = this.dlgOpen = false;
+    this.transitionCooldown = true;
     this.battlePending = false;
     this.enemies = [];
     this.duelState = 'fighting';
@@ -168,29 +173,16 @@ export default class Beach3Scene extends Phaser.Scene {
 
     // Transition hint near the zone
     if (b1zone) {
-      this.add.text(b1zone.x + b1zone.width / 2, b1zone.y + b1zone.height / 2, 'BEACH →', {
-        fontFamily: 'PokemonDP, monospace', fontSize: '14px',
+      this.add.text(1192, 482, 'BEACH →', {
+        fontFamily: 'PokemonDP, monospace', fontSize: '23px',
         color: '#f0e8d8', stroke: '#2c1011', strokeThickness: 3,
       }).setOrigin(0.5).setDepth(4);
     }
 
     // ── Player ────────────────────────────────────────────────────────────
-    // Player enters Beach3 from the RIGHT (Beach1 is to the right).
-    // Spawn near the cave entrance area (bottom-right of the walkable sand).
-    let spawnX: number, spawnY: number;
-    if (b1zone) {
-      // Spawn just left of the transition zone so player faces into the scene
-      spawnX = b1zone.x - 40;
-      spawnY = b1zone.y + b1zone.height / 2;
-    } else {
-      // Fallback — center of cave entrance area
-      spawnX = 1100;
-      spawnY = 520;
-    }
+    const spawnX = 1160, spawnY = 535;
     this.player = this.physics.add.sprite(spawnX, spawnY, 'pirate-idle-south-0');
     this.player.setDisplaySize(64, 64).setDepth(5).setCollideWorldBounds(true);
-    // Clamp player to the walkable bounding rect (not full scene — prevents cliff stuck)
-    this.physics.world.setBounds(this.walkBounds.x, this.walkBounds.y, this.walkBounds.width, this.walkBounds.height);
     this.physics.add.collider(this.player, this.colliderGroup);
 
     // ── Shadow ────────────────────────────────────────────────────────────
@@ -255,6 +247,9 @@ export default class Beach3Scene extends Phaser.Scene {
     });
 
     warmAudio(this);
+    bindCoast(this, this.player, this.tmx, { x:spawnX, y:spawnY });
+    this.shadow?.setPosition(this.player.x, this.player.y + 16);
+    watchPosition(this, this.player);
     this.ready = true;
   }
 
@@ -505,7 +500,7 @@ export default class Beach3Scene extends Phaser.Scene {
     // Enemies patrol the grassy plateau and sandy beach areas
     const spawns = [
       { x: 530, y: 380, minX: 460, maxX: 620, enemy: rollBeach3Enemy() },
-      { x: 700, y: 510, minX: 600, maxX: 800, enemy: rollBeach3Enemy() },
+      { x: 676, y: 504, minX: 601, maxX: 731, enemy: rollBeach3Enemy() },
     ];
 
     spawns.forEach(pos => {
@@ -937,7 +932,8 @@ export default class Beach3Scene extends Phaser.Scene {
       color: '#ffe066', stroke: '#000000', strokeThickness: 4,
     }).setOrigin(0.5);
     const fb = this.add.rectangle(0, ph / 2 - 18, pw, 36, 0x8b6b4d, 0.4);
-    const ht = this.add.text(0, ph / 2 - 18, '[I] CLOSE', {
+    makeInteractive(fb, { mobilePad:22, onClick: () => this.toggleInventory() });
+    const ht = this.add.text(0, ph / 2 - 18, MobileInput.IS_MOBILE ? 'TAP TO CLOSE' : '[I] CLOSE', {
       fontFamily: 'PokemonDP, monospace', fontSize: '18px',
       color: '#5a3a1a', stroke: '#f0e8d8', strokeThickness: 2,
     }).setOrigin(0.5);
@@ -951,6 +947,7 @@ export default class Beach3Scene extends Phaser.Scene {
   }
 
   private toggleInventory() {
+    if (this.teamOpen || this.dlgOpen || this.isFishing || this.battlePending) return;
     this.invOpen = !this.invOpen;
     this.invContainer.setVisible(this.invOpen);
     if (this.invOpen) {
@@ -1026,7 +1023,8 @@ export default class Beach3Scene extends Phaser.Scene {
       color: '#ffe066', stroke: '#000000', strokeThickness: 4,
     }).setOrigin(0.5);
     const fb = this.add.rectangle(0, ph / 2 - 18, pw, 36, 0x8b6b4d, 0.4);
-    const ht = this.add.text(0, ph / 2 - 18, '[T] CLOSE', {
+    makeInteractive(fb, { mobilePad:22, onClick: () => this.toggleTeamPanel() });
+    const ht = this.add.text(0, ph / 2 - 18, MobileInput.IS_MOBILE ? 'TAP TO CLOSE' : '[T] CLOSE', {
       fontFamily: 'PokemonDP, monospace', fontSize: '18px',
       color: '#5a3a1a', stroke: '#f0e8d8', strokeThickness: 2,
     }).setOrigin(0.5);
@@ -1040,6 +1038,7 @@ export default class Beach3Scene extends Phaser.Scene {
   }
 
   private toggleTeamPanel() {
+    if (this.invOpen || this.dlgOpen || this.isFishing || this.battlePending) return;
     this.teamOpen = !this.teamOpen;
     this.teamContainer.setVisible(this.teamOpen);
     if (this.teamOpen) {
@@ -1167,11 +1166,10 @@ export default class Beach3Scene extends Phaser.Scene {
 
     // Check duel approach first
     this.checkDuelApproach(true);
-    if (this.duelState !== 'fighting') return;
+    if (this.duelState === 'dialogue' || this.duelState === 'battle') return;
 
-    // Fishing — use +32 (bottom of 64px sprite) for generous zone overlap
     const px = this.player.x;
-    const feetY = this.player.y + 32;
+    const feetY = this.player.y + 16;
     if (isInZone(px, feetY, this.tmx.fishing)) {
       if (!this.registry.get('hasRod')) {
         this.openDialogue(['You need a fishing rod first!']);
@@ -1200,7 +1198,8 @@ export default class Beach3Scene extends Phaser.Scene {
   // UPDATE
   // ═══════════════════════════════════════════════════════════════════════════
   update(_time: number, delta: number) {
-    if (!this.ready || !this.player) return;
+    if (!this.ready || !this.player || this.sceneTransitioning || this.battlePending) return;
+    this.registry.inc('playtime', delta / 1000);
 
     const spaceDown = this.spaceKey.isDown;
     const spaceJustDown = (this.mobileInput?.isActionJustDown() ?? false) || (spaceDown && !this.spacePrev);
@@ -1212,7 +1211,7 @@ export default class Beach3Scene extends Phaser.Scene {
       return;
     }
     if (this.invOpen) {
-      if (this.escKey && Phaser.Input.Keyboard.JustDown(this.escKey)) this.toggleInventory();
+      if (spaceJustDown || (this.escKey && Phaser.Input.Keyboard.JustDown(this.escKey))) this.toggleInventory();
       return;
     }
 
@@ -1222,7 +1221,7 @@ export default class Beach3Scene extends Phaser.Scene {
       return;
     }
     if (this.teamOpen) {
-      if (this.escKey && Phaser.Input.Keyboard.JustDown(this.escKey)) this.toggleTeamPanel();
+      if (spaceJustDown || (this.escKey && Phaser.Input.Keyboard.JustDown(this.escKey))) this.toggleTeamPanel();
       return;
     }
 
@@ -1270,10 +1269,10 @@ export default class Beach3Scene extends Phaser.Scene {
     this.checkEnemyCollisions();
     this.depthSort();
 
-    // Left edge → Beach 1 (with cooldown to prevent spawn-inside-zone loop)
+    // Right edge → Beach 1 (with cooldown to prevent spawn-inside-zone loop)
     const b1zone = findTransition('to-beach1', this.tmx.transitions);
     const inB1 = b1zone && this.player.x >= b1zone.x && this.player.x <= b1zone.x + b1zone.width &&
-                 this.player.y >= b1zone.y && this.player.y <= b1zone.y + b1zone.height;
+                 this.player.y + 16 >= b1zone.y && this.player.y + 16 <= b1zone.y + b1zone.height;
     if (this.transitionCooldown && !inB1) {
       this.transitionCooldown = false;
     }
@@ -1285,6 +1284,8 @@ export default class Beach3Scene extends Phaser.Scene {
   // ── Resume from Battle ─────────────────────────────────────────────────
   private onResume() {
     this.battlePending = false;
+    this.isFishing = this.dlgOpen = false;
+    this.mobileInput?.showContextButtons('overworld');
     this.cameras.main.fadeIn(400, 0, 0, 0);
     if (this.duelState === 'battle') {
       this.duelState = 'done';

@@ -1,3 +1,6 @@
+import { makeInteractive } from '../ui/UIFactory';
+import { bindCoast } from '../systems/Coast';
+import { watchPosition } from '../systems/SaveSystem';
 import { playSfx, warmAudio } from '../systems/Audio';
 import { beachMap, queueBeach } from '../systems/GameAssets';
 import { BEACH_ENEMIES, BeachEnemyDef, rollBeach2Enemy } from '../data/beach-enemies';
@@ -143,6 +146,8 @@ export default class Beach2Scene extends Phaser.Scene {
   create(data?: { from?: string }) {
     this.ready = false;
     this.sceneTransitioning = false;
+    this.invOpen = this.teamOpen = this.isFishing = this.dlgOpen = false;
+    this.transitionCooldown = true;
     this.enemies = [];
     this.battlePending = false;
 
@@ -175,36 +180,25 @@ export default class Beach2Scene extends Phaser.Scene {
 
     // ── Transition hints ─────────────────────────────────────────────────
     const wb = this.walkBounds;
-    this.add.text(wb.x + 20, wb.y + wb.height / 2, '\u2190 BEACH', {
-      fontFamily: 'PokemonDP, monospace', fontSize: '14px',
+    this.add.text(72, 354, '\u2190 BEACH', {
+      fontFamily: 'PokemonDP, monospace', fontSize: '23px',
       color: '#f0e8d8', stroke: '#2c1011', strokeThickness: 3,
     }).setOrigin(0.5).setDepth(4);
 
     if (this.dockRect) {
       const dr = this.dockRect;
-      this.add.text(dr.x + dr.width - 40, dr.y + 20, 'FISH \u25bc', {
-        fontFamily: 'PokemonDP, monospace', fontSize: '14px',
+      this.add.text(dr.x + dr.width - 64, dr.y - 82, 'FISH \u25bc', {
+        fontFamily: 'PokemonDP, monospace', fontSize: '23px',
         color: '#2dafb8', stroke: '#2c1011', strokeThickness: 3,
       }).setOrigin(0.5).setDepth(4);
     }
 
     // ── Player ──────────────────────────────────────────────────────────
-    // Spawn near the to-beach1 transition zone (left edge of map)
-    const b1zone = findTransition('to-beach1', this.tmx.transitions);
-    let spawnX: number, spawnY: number;
-    if (b1zone) {
-      spawnX = b1zone.x + b1zone.width / 2;
-      spawnY = b1zone.y + b1zone.height / 2;
-    } else {
-      spawnX = wb.x + 40;
-      spawnY = wb.y + wb.height / 2;
-    }
+    const spawnX = 245, spawnY = 384;
     this.player = this.physics.add.sprite(spawnX, spawnY, 'pirate-idle-south-0');
     this.player.setDisplaySize(64, 64);
     this.player.setDepth(5);
     this.player.setCollideWorldBounds(true);
-    // Clamp player to walkable bounding rect (prevents cliff stuck)
-    this.physics.world.setBounds(wb.x, wb.y, wb.width, wb.height);
     this.physics.add.collider(this.player, this.colliderGroup);
 
     // ── Shadow ──────────────────────────────────────────────────────────
@@ -274,6 +268,9 @@ export default class Beach2Scene extends Phaser.Scene {
     });
 
     warmAudio(this);
+    bindCoast(this, this.player, this.tmx, { x:spawnX, y:spawnY });
+    this.shadow?.setPosition(this.player.x, this.player.y + 16);
+    watchPosition(this, this.player);
     this.ready = true;
   }
 
@@ -352,7 +349,7 @@ export default class Beach2Scene extends Phaser.Scene {
   private drawDockScenery() {
     // No env-dock overlay — the dock built into beach2-bg is the dock
     const walkTop = this.walkBounds.y;
-    const sandBottom = this.walkBounds.y + this.walkBounds.height;
+    const sandBottom = 500;
 
     // Palm trees — on sand, left of dock
     if (this.textures.exists('palm-tree')) {
@@ -716,7 +713,8 @@ export default class Beach2Scene extends Phaser.Scene {
       color: '#ffe066', stroke: '#000000', strokeThickness: 4,
     }).setOrigin(0.5);
     const fb = this.add.rectangle(0, ph / 2 - 18, pw, 36, 0x8b6b4d, 0.4);
-    const ht = this.add.text(0, ph / 2 - 18, '[I] CLOSE', {
+    makeInteractive(fb, { mobilePad:22, onClick: () => this.toggleInventory() });
+    const ht = this.add.text(0, ph / 2 - 18, MobileInput.IS_MOBILE ? 'TAP TO CLOSE' : '[I] CLOSE', {
       fontFamily: 'PokemonDP, monospace', fontSize: '18px',
       color: '#5a3a1a', stroke: '#f0e8d8', strokeThickness: 2,
     }).setOrigin(0.5);
@@ -730,6 +728,7 @@ export default class Beach2Scene extends Phaser.Scene {
   }
 
   private toggleInventory() {
+    if (this.teamOpen || this.dlgOpen || this.isFishing || this.battlePending) return;
     this.invOpen = !this.invOpen;
     this.invContainer.setVisible(this.invOpen);
     if (this.invOpen) {
@@ -805,7 +804,8 @@ export default class Beach2Scene extends Phaser.Scene {
       color: '#ffe066', stroke: '#000000', strokeThickness: 4,
     }).setOrigin(0.5);
     const fb = this.add.rectangle(0, ph / 2 - 18, pw, 36, 0x8b6b4d, 0.4);
-    const ht = this.add.text(0, ph / 2 - 18, '[T] CLOSE', {
+    makeInteractive(fb, { mobilePad:22, onClick: () => this.toggleTeamPanel() });
+    const ht = this.add.text(0, ph / 2 - 18, MobileInput.IS_MOBILE ? 'TAP TO CLOSE' : '[T] CLOSE', {
       fontFamily: 'PokemonDP, monospace', fontSize: '18px',
       color: '#5a3a1a', stroke: '#f0e8d8', strokeThickness: 2,
     }).setOrigin(0.5);
@@ -819,6 +819,7 @@ export default class Beach2Scene extends Phaser.Scene {
   }
 
   private toggleTeamPanel() {
+    if (this.invOpen || this.dlgOpen || this.isFishing || this.battlePending) return;
     this.teamOpen = !this.teamOpen;
     this.teamContainer.setVisible(this.teamOpen);
     if (this.teamOpen) {
@@ -1054,7 +1055,8 @@ export default class Beach2Scene extends Phaser.Scene {
   // UPDATE
   // ═══════════════════════════════════════════════════════════════════════════
   update(_time: number, delta: number) {
-    if (!this.ready || !this.player) return;
+    if (!this.ready || !this.player || this.sceneTransitioning || this.battlePending) return;
+    this.registry.inc('playtime', delta / 1000);
 
     const spaceDown     = this.spaceKey.isDown;
     const spaceJustDown = (this.mobileInput?.isActionJustDown() ?? false) || (spaceDown && !this.spacePrev);
@@ -1122,7 +1124,7 @@ export default class Beach2Scene extends Phaser.Scene {
     // Left edge → Beach 1 (with cooldown to prevent spawn-inside-zone loop)
     const b1zone = findTransition('to-beach1', this.tmx.transitions);
     const inB1 = b1zone && this.player.x >= b1zone.x && this.player.x <= b1zone.x + b1zone.width &&
-                 this.player.y >= b1zone.y && this.player.y <= b1zone.y + b1zone.height;
+                 this.player.y + 16 >= b1zone.y && this.player.y + 16 <= b1zone.y + b1zone.height;
     if (this.transitionCooldown && !inB1) {
       this.transitionCooldown = false;
     }
@@ -1161,40 +1163,6 @@ export default class Beach2Scene extends Phaser.Scene {
 
     this.player.setVelocity(vx, vy);
 
-    // Clamp Y: use feet position (player.y + 16) for boundary checks
-    // TMX colliders handle most blocking; this handles dock-specific clamping
-    const feetY = this.player.y + 16;
-    const body = this.player.body as Phaser.Physics.Arcade.Body;
-    const sandBottom = this.walkBounds.y + this.walkBounds.height;
-
-    if (this.dockRect) {
-      const dLeft = this.dockRect.x;
-      const dRight = this.dockRect.x + this.dockRect.width;
-      const dTop = this.dockRect.y;
-      const dBottom = this.dockRect.y + this.dockRect.height;
-      const onDock = this.player.x >= dLeft && this.player.x <= dRight;
-
-      if (onDock) {
-        if (feetY > dBottom) { this.player.y = dBottom - 16; body.velocity.y = 0; }
-        if (feetY < dTop)    { this.player.y = dTop - 16;    body.velocity.y = 0; }
-      } else if (feetY > sandBottom) {
-        this.player.y = sandBottom - 16;
-        body.velocity.y = 0;
-      }
-
-      // Funnel player onto dock if past sand edge
-      if (feetY > sandBottom) {
-        if (this.player.x < dLeft)  { this.player.x = dLeft;  body.velocity.x = 0; }
-        if (this.player.x > dRight) { this.player.x = dRight; body.velocity.x = 0; }
-      }
-    } else {
-      // No dock — just clamp to sand
-      if (feetY > sandBottom) {
-        this.player.y = sandBottom - 16;
-        body.velocity.y = 0;
-      }
-    }
-
     this.tickAnim(vx !== 0 || vy !== 0, delta);
     this.shadow?.setPosition(this.player.x, this.player.y + 16);
   }
@@ -1224,15 +1192,12 @@ export default class Beach2Scene extends Phaser.Scene {
     // Uncle Barnaby interaction (use container position since he stumbles around)
     const px = this.player.x;
     const py = this.player.y;
-    if (!this.uncleContainer) return;
-    const uncleDist = Math.hypot(this.uncleContainer.x - px, this.uncleContainer.y - py);
-    if (uncleDist < 70) {
+    if (this.uncleContainer && Math.hypot(this.uncleContainer.x - px, this.uncleContainer.y - py) < 70) {
       this.talkToUncle();
       return;
     }
 
-    // Use +32 (bottom of 64px displayed sprite) for generous fishing zone overlap
-    const feetY = this.player.y + 32;
+    const feetY = this.player.y + 16;
     if (isInZone(px, feetY, this.tmx.fishing)) {
       if (!this.registry.get('hasRod')) {
         this.openDialogue(['You need a fishing rod first!']);
@@ -1254,8 +1219,8 @@ export default class Beach2Scene extends Phaser.Scene {
     // Beach 2 spawns: Loot Jelly + Loot Hermit (tougher than Beach 1)
     // Positions chosen in mid-right walkable area, away from Uncle Barnaby (400,440)
     const spawns = [
-      { x: 600, y: 420, minX: 500, maxX: 740, enemy: rollBeach2Enemy() },
-      { x: 760, y: 480, minX: 650, maxX: 860, enemy: rollBeach2Enemy() },
+      { x: 600, y: 447, minX: 500, maxX: 710, enemy: rollBeach2Enemy() },
+      { x: 680, y: 473, minX: 570, maxX: 725, enemy: rollBeach2Enemy() },
     ];
 
     spawns.forEach(pos => {
