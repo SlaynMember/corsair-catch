@@ -43,8 +43,22 @@ const game = new Phaser.Game(config);
 // Locking can be rejected outside fullscreen. Pause timed actions under the prompt.
 if (MobileInput.IS_MOBILE) {
   const portrait = window.matchMedia('(orientation: portrait)');
+  // Phaser ignores touchend while input is disabled. Release the engine's
+  // touch slots too, or recycled identifiers steer a stale pointer on resume.
+  // Pointer 0 is the mouse, which must stay available on hybrid devices.
+  const releaseTouches = () => {
+    for (const pointer of game.input?.pointers ?? []) {
+      if (pointer.id > 0 && pointer.active) pointer.reset();
+    }
+  };
+  const interruptions = ['pause', 'blur', 'hidden'];
+  for (const event of interruptions) game.events.on(event, releaseTouches);
+  game.events.once('destroy', () => {
+    for (const event of interruptions) game.events.off(event, releaseTouches);
+  });
   const syncOrientation = () => {
     document.getElementById('rotate-prompt')?.classList.toggle('active', portrait.matches);
+    if (portrait.matches) releaseTouches();
     if (game.input) game.input.enabled = !portrait.matches;
     if (portrait.matches) game.pause();
     else {

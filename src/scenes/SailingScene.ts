@@ -145,6 +145,10 @@ export default class SailingScene extends Phaser.Scene {
   private ready = false;
   private crest?: Phaser.GameObjects.Image;
   private destination: IslandDef;
+  private target: { x: number; y: number };
+  private berthMarker?: Phaser.GameObjects.Arc;
+  private mapCourse?: Phaser.GameObjects.Graphics;
+  private mapCoords?: Phaser.GameObjects.Text;
   private dockText?: Phaser.GameObjects.Text;
 
   // ── Ship / Player ──────────────────────────────────────────────────────────
@@ -216,6 +220,7 @@ export default class SailingScene extends Phaser.Scene {
     this.events.once('shutdown', () => {
       this.ready = false;
       this.crest = this.dockText = undefined;
+      this.berthMarker = this.mapCourse = this.mapCoords = undefined;
       this.tweens.killAll();
       this.time.removeAllEvents();
       this.mobileInput?.destroy();
@@ -250,6 +255,11 @@ export default class SailingScene extends Phaser.Scene {
     const texKey = `ship-${sprIdx}`;
     const reef = ISLANDS.find(isl => isl.name === REEF);
     this.destination = data?.fromReef ? ISLANDS[0] : reef;
+    this.currentDir = data?.fromReef ? 'south' : 'north';
+    this.target = this.getDockTip(this.destination);
+    this.berthMarker = this.add.circle(this.target.x, this.target.y, DOCK_PROXIMITY, GOLD, .08)
+      .setStrokeStyle(4, GOLD, .85).setDepth(8);
+    this.tweens.add({ targets: this.berthMarker, alpha: .5, yoyo:true, repeat:-1, duration:850 });
     const berth = this.getDockTip(data?.fromReef ? reef : ISLANDS[0]);
     this.ship = this.physics.add.sprite(berth.x + (data?.fromReef ? 35 : 0), berth.y, texKey);
     if (this.registry.get('stormReef')?.badge) {
@@ -433,25 +443,28 @@ export default class SailingScene extends Phaser.Scene {
     this.islandColliders!.add(collider);
 
     // ── Island name label (world-space, visible from distance) ────────────
-    const nameLabel = this.add.text(cx, cy - r - 40, isl.name.toUpperCase(), {
+    // Keep the home name on the sand. Placing it above the north pier
+    // obscures the starting ship, especially at phone scale.
+    const labelY = isl.dockSide === 'north' ? cy + r * .28 : cy - r - 52;
+    const nameLabel = this.add.text(cx, labelY, isl.name.toUpperCase(), {
       fontFamily: 'PixelPirate',
       fontSize: '22px',
       color: '#ffffff',
       stroke: '#000000',
       strokeThickness: 4,
-    }).setOrigin(0.5).setDepth(15);
+    }).setOrigin(0.5).setDepth(9);
     this.islandNameLabels.push({ text: nameLabel, isl });
 
     // ── Difficulty stars label ────────────────────────────────────────────
     const stars = '\u2605'.repeat(isl.difficulty) + '\u2606'.repeat(5 - isl.difficulty);
     const diffColor = isl.difficulty <= 2 ? '#aaffaa' : isl.difficulty <= 3 ? '#ffe066' : '#ff6b6b';
-    const diffLabel = this.add.text(cx, cy - r - 20, stars, {
+    const diffLabel = this.add.text(cx, labelY + 27, stars, {
       fontFamily: 'PokemonDP, monospace',
-      fontSize: '14px',
+      fontSize: '20px',
       color: diffColor,
       stroke: '#000000',
       strokeThickness: 3,
-    }).setOrigin(0.5).setDepth(15);
+    }).setOrigin(0.5).setDepth(9);
     this.islandDiffLabels.push({ text: diffLabel, isl });
   }
 
@@ -847,12 +860,12 @@ export default class SailingScene extends Phaser.Scene {
     this.hudContainer.add(hintBar);
 
     const hintStr = MobileInput.IS_MOBILE
-      ? 'JOYSTICK: Sail    BOOST: Full Speed    DOCK at islands'
-      : 'WASD: Sail    SHIFT: Full Speed    ESC: Return to Beach';
-    const hintText = this.add.text(W / 2, H - 6, hintStr, {
+      ? 'Drag left side to sail    •    Hold BOOST for speed    •    Gold ring marks the dock'
+      : 'WASD  Sail    •    SHIFT  Boost    •    Gold ring marks the dock    •    ESC  Home';
+    const hintText = this.add.text(W / 2, H - 2, hintStr, {
       fontFamily: 'PokemonDP, monospace',
-      fontSize: '20px',
-      color: '#cccccc',
+      fontSize: '24px',
+      color: '#f6eee1',
       stroke: '#000000',
       strokeThickness: 1,
     }).setOrigin(0.5, 1);
@@ -884,19 +897,16 @@ export default class SailingScene extends Phaser.Scene {
       this.minimapIslandDots.push(dot);
     }
 
-    // Ship dot (will be updated each frame)
-    this.minimapShipDot = this.add.rectangle(mx, my, 5, 5, 0xffffff, 1);
-    this.minimapContainer.add(this.minimapShipDot);
-
-    // "MAP" label
-    const label = this.add.text(mx + MAP_SIZE / 2, my - 6, 'MAP', {
-      fontFamily: 'PixelPirate',
-      fontSize: '12px',
-      color: '#ffe066',
-      stroke: '#000000',
-      strokeThickness: 2,
-    }).setOrigin(0.5, 1);
-    this.minimapContainer.add(label);
+    this.mapCourse = this.add.graphics();
+    const ring = this.add.circle(mx + this.target.x / WORLD_W * MAP_SIZE,
+      my + this.target.y / WORLD_H * MAP_SIZE, 9).setStrokeStyle(3, GOLD);
+    this.minimapShipDot = this.add.rectangle(mx, my, 9, 9, 0xffffff).setStrokeStyle(2, 0x0a3346);
+    // Preserve absolute world coordinates alongside the relative course.
+    this.mapCoords = this.add.text(mx + MAP_SIZE / 2, my + MAP_SIZE + 6, '', {
+      fontFamily: 'PokemonDP, monospace', fontSize: '23px', color: '#f6f4de',
+      stroke: '#062331', strokeThickness: 3,
+    }).setOrigin(.5,0);
+    this.minimapContainer.add([this.mapCourse, ring, this.minimapShipDot, this.mapCoords]);
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -991,7 +1001,7 @@ export default class SailingScene extends Phaser.Scene {
     // Update speed label
     if (vx === 0 && vy === 0) {
       this.hudSpeedLabel.setText('ANCHORED');
-      this.hudSpeedLabel.setColor('#888888');
+      this.hudSpeedLabel.setColor('#c2dadb');
     } else if (isBoosting) {
       this.hudSpeedLabel.setText('FULL SAIL');
       this.hudSpeedLabel.setColor('#ffe066');
@@ -1152,7 +1162,7 @@ export default class SailingScene extends Phaser.Scene {
     const sx = Math.round(this.ship.x);
     const sy = Math.round(this.ship.y);
     this.crest?.setPosition(sx, sy - 55);
-    const tip = this.getDockTip(this.destination);
+    const tip = this.target;
     const dx = tip.x - sx, dy = tip.y - sy;
     const east = Math.abs(dx) < 32 ? '' : `${dx > 0 ? 'E' : 'W'} ${Math.abs(dx)}`;
     const north = Math.abs(dy) < 32 ? '' : `${dy > 0 ? 'S' : 'N'} ${Math.abs(dy)}`;
@@ -1170,6 +1180,15 @@ export default class SailingScene extends Phaser.Scene {
     const dotX = mx + (this.ship.x / WORLD_W) * MAP_SIZE;
     const dotY = my + (this.ship.y / WORLD_H) * MAP_SIZE;
     this.minimapShipDot.setPosition(dotX, dotY);
+    this.mapCoords?.setText(`${Math.round(this.ship.x)}, ${Math.round(this.ship.y)}`);
+    this.berthMarker?.setVisible(this.nearestDockIsland !== this.destination);
+    const dx = (this.target.x - this.ship.x) / WORLD_W * MAP_SIZE;
+    const dy = (this.target.y - this.ship.y) / WORLD_H * MAP_SIZE;
+    const length = Math.hypot(dx, dy);
+    const course = this.mapCourse?.clear().fillStyle(GOLD, .94);
+    for (let d=10; d < length-10; d+=8) {
+      course?.fillCircle(dotX + dx * d/length, dotY + dy * d/length, 2);
+    }
   }
 
   // ═══════════════════════════════════════════════════════════════════════════

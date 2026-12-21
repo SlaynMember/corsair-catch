@@ -93,9 +93,18 @@ async function voyage(page: Page) {
 test('mobile voyage from New Game through the home dock, shore battle, catch and Continue', async ({page}) => {
   const {ready,tap,touch,end,drag,check,setSail,shot} = await voyage(page);
   await setSail();
+  await page.waitForTimeout(550);
+  await shot('departure');
+  expect(await page.evaluate(() => {
+    const s = (window as any).game.scene.getScene('Sailing');
+    const home = s.islandNameLabels.find((entry:any) => entry.isl.name === 'Home Beach');
+    return [Math.abs(home.text.y - s.ship.y) > 50, s.target.x, s.target.y, s.berthMarker.visible];
+  })).toEqual([true,770,600,true]);
   await drag([265,420],true);
   await page.waitForFunction(() => (window as any).game.scene.getScene('Sailing').ship.y < 3300);
   await shot('sea');
+  const activeTouches = () => page.evaluate(() => (window as any).game.input.pointers
+    .filter((p:any) => p.id>0 && p.active).length);
   const controls = () => page.evaluate(() => {
     const s = (window as any).game.scene.getScene('Sailing');
     return [s.mobileInput.isBoostHeld(), s.mobileInput.getMovementVector().y, !!s.nearestDockIsland];
@@ -103,7 +112,26 @@ test('mobile voyage from New Game through the home dock, shore battle, catch and
   expect(await controls()).toEqual([true,-1,false]);
   await touch('touchCancel');
   await expect.poll(controls).toEqual([false,0,false]);
+  await drag([265,420],true);
+  await expect.poll(controls).toEqual([true,-1,false]);
+  await expect.poll(activeTouches).toBe(2);
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await expect.poll(activeTouches).toBe(0);
+  await expect.poll(controls).toEqual([false,0,false]);
+  await end();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await drag([265,420],true);
+  await expect.poll(controls).toEqual([true,-1,false]);
+  await page.setViewportSize({width:390,height:844});
+  await page.waitForFunction(() => (window as any).game.isPaused);
+  await expect.poll(controls).toEqual([false,0,false]);
+  await expect.poll(activeTouches).toBe(0);
+  await end();
+  await page.setViewportSize({width:844,height:390});
+  await page.waitForFunction(() => !(window as any).game.isPaused);
+  await expect.poll(controls).toEqual([false,0,false]);
   await drag([265,604],true);
+  await expect.poll(controls).toEqual([true,1,false]);
   await page.waitForFunction(() => (window as any).game.scene.getScene('Sailing').nearestDockIsland?.name === 'Home Beach');
   await end();
   await tap(action);
@@ -306,7 +334,8 @@ test('Storm Reef from a fresh save through all three rivals and a persistent cre
   await tap([112,58]); // cancel casting, without leaving the landing or earning a catch
   await mode('pier');
   expect((await saved()).stormReef?.landedCatch).toBeFalsy();
-  for (let i=0; i<5; i++) {
+  for (let i=0; i<6; i++) {
+    const previous = await saved();
     await tap(action);
     await mode('bite');
     if (i===0) await shot('bite');
@@ -319,7 +348,8 @@ test('Storm Reef from a fresh save through all three rivals and a persistent cre
     if (i===0) await shot('catch');
     const save = await saved();
     expect(save.stormReef).toEqual({landedCatch:true,badge:false});
-    expect(save.party).toHaveLength(i+2);
+    expect(save.party).toHaveLength(Math.min(i+2,6));
+    if (i===5) expect(save.party).toEqual(previous.party); // release safely when full
     expect(STORM_POOL.fishPool.map(f=>f.textureKey)).toContain(save.party.at(-1).speciesId);
     await tap([640,240]);
     await mode('pier');
@@ -374,7 +404,7 @@ test('Storm Reef from a fresh save through all three rivals and a persistent cre
   const win = await saved();
   expect(win.stormReef).toEqual({landedCatch:true,badge:true});
   expect(win.party).toHaveLength(6);
-  expect(win.fishCaughtTotal).toBe(5);
+  expect(win.fishCaughtTotal).toBe(6);
   await shot('crest');
   await tap([640,240]);
   await mode('pier');
