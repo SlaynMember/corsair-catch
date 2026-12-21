@@ -23,7 +23,7 @@ test('a slow battle download keeps the previous score until the switch, skip giv
   await page.waitForFunction(() => (window as any).game.scene.getScene('Beach').player.x < 550);
   await page.keyboard.up('a'); await press('Space');
   await page.waitForFunction(() => (window as any).game.scene.getScene('Beach').starterPickerOpen);
-  await press('2'); await ready('Battle');
+  await press('2'); await page.waitForTimeout(450); await press('Space'); await ready('Battle');
   try {
     expect(await page.evaluate(() => (window as any).game.sound.get('bgm-main').isPlaying)).toBe(true);
   } finally { release(); }
@@ -43,9 +43,11 @@ test.describe('Landscape sound controls', () => {
     await page.waitForFunction(() => (window as any).game.scene.getScene('Beach').player.x < 550);
     await end(); await page.waitForTimeout(130); await tap([1202,642]);
     await page.waitForFunction(() => (window as any).game.scene.getScene('Beach').starterPickerOpen);
-    await tap([640,390]); await ready('Battle'); await score(page,'battle');
+    await tap([640,390]); await page.waitForTimeout(450); await tap([1202,642]);
+    await ready('Battle'); await score(page,'battle'); await page.waitForTimeout(240);
     for (let i=0; i<8; i++) {
-      await tap([770,590]);
+      const raised=await page.evaluate(()=>(window as any).game.scene.getScene('Battle').children.getByName('spar-cue').text==='Claw raised');
+      await tap([raised?886:486,618]);
       await page.waitForFunction(() => (window as any).game.scene.getScene('Battle').phase!=='player_pick');
       await page.waitForFunction(() => {
         const g=(window as any).game;
@@ -58,9 +60,11 @@ test.describe('Landscape sound controls', () => {
     await page.waitForTimeout(450); await drag([265,610]);
     await page.waitForFunction(() => (window as any).game.scene.getScene('Beach').player.y > 508);
     await end(); await page.waitForTimeout(140); await tap([1202,642]);
+    await page.waitForFunction(()=>(window as any).game.scene.getScene('Beach').fishingPhase==='bite');
+    await tap([1202,642]);
     await page.waitForFunction(() => {
       const s=(window as any).game.scene.getScene('Beach');
-      return s.fishingPhase==='bite' && Math.abs(s.fishingMarkerX-s.fishingZone.x)<40;
+      return s.fishingPhase==='reel' && Math.abs(s.fishingMarkerX-s.fishingZone.x)<40;
     });
     await tap([1202,642]);
     await page.waitForFunction(() => (window as any).game.scene.getScene('Beach').haul);

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { reelRules, resumeLesson, sparringCrab } from '../src/systems/FirstVoyage';
+import { clawDamage, crabCue, sparTurn, reelRules, resumeLesson, sparringCrab } from '../src/systems/FirstVoyage';
 import { loadGame, restoreVoyage, saveFromScene } from '../src/systems/SaveSystem';
 import { MOVES } from '../src/data/move-db';
 
@@ -47,4 +47,34 @@ it('keeps the regular shore timing and gives beginners room for one correction',
   expect(standard).toEqual({half:50,speed:400,timeout:4000});
   expect(guided.half/guided.speed).toBeGreaterThan(standard.half/standard.speed);
   expect(guided.timeout*guided.speed/1000).toBeGreaterThan(2*480);
+});
+
+it('an open shell teaches attack, then demands a block before the next hit',()=>{
+  expect(crabCue(0,false)).toBe('open');
+  expect(sparTurn(0,'attack',55,false)).toMatchObject({step:1,hp:55,hit:true});
+  expect(crabCue(1,false)).toBe('raised');
+  expect(sparTurn(1,'attack',55,false)).toMatchObject({step:1,hp:49,hit:false,result:'again'});
+  expect(sparTurn(1,'brace',49,false)).toMatchObject({step:2,hp:49,blocked:true});
+  expect(sparTurn(2,'brace',49,false)).toMatchObject({step:2,hp:49,result:'again'});
+  expect(sparTurn(1,'attack',1,false)).toMatchObject({hp:0,result:'retry'});
+});
+it('both practice orders need two successful blocks and three hits to win',()=>{
+  for (const [reverse,moves] of [[false,['attack','brace','attack','brace','attack']],
+                                 [true,['attack','brace','brace','attack','attack']]] as const) {
+    let step=0;
+    for (const move of moves) {
+      const next=sparTurn(step,move,62,reverse);
+      expect(next.hp).toBe(62);
+      expect(next.result).toBe(step===4?'won':'next');
+      expect(next.hit).toBe(move==='attack');
+      expect(next.blocked).toBe(move==='brace');
+      expect(next.step).toBe(++step);
+    }
+  }
+});
+
+it('Brace stops up to six points once, leaving unbraced damage unchanged',()=>{
+  expect(clawDamage(5,true)).toBe(0);
+  expect(clawDamage(9,true)).toBe(3);
+  expect(clawDamage(9,false)).toBe(9);
 });

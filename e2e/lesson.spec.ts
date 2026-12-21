@@ -45,21 +45,65 @@ async function lesson(page:Page,touch:boolean) {
     await photo('03-pick');
     if(touch)await tap([640,125]);
     await press(String(n),640+360*(n-2),387);
-    await ready('Battle');await page.waitForTimeout(450);
+    // A double press while the picker disappears must never start a fight.
+    await press('Space',640+360*(n-2),387);
+    await page.waitForTimeout(470);
+    expect(await page.evaluate(()=>{
+      const g=(window as any).game;
+      return [g.scene.isActive('Beach'),g.scene.isActive('Battle')];
+    })).toEqual([true,false]);
+    expect((await state()).prompt).toContain('Spar');
     const name=['Emberkoi','Tidecrawler','Mosscale'][n-1];
     expect(await state()).toMatchObject({lesson:'practice',party:[name],modal:false,rod:true,chest:false,enemies:0});
-    await photo('04-fight');
+    await photo('04-offer');
     return name;
   };
+  const spar=async()=>{
+    await press('Space');await ready('Battle');await page.waitForTimeout(440);
+    await photo('04a-fight');
+    expect(await page.evaluate(()=>{
+      const b=(window as any).game.scene.getScene('Battle');
+      return [b.children.getByName('spar-attack')?.visible,b.children.getByName('spar-brace')?.visible,
+        b.moveButtons.length,b.children.getByName('spar-cue')?.text];
+    })).toEqual([true,false,0,'Shell open']);
+  };
   const win=async()=>{
-    for(let turn=0;turn<8;turn++){
-      await press('Space',770,590);
+    await spar();
+    const turn=async(action:'attack'|'brace')=>{
+      await press(action==='attack'?'Space':'b',action==='attack'?486:886,618);
       await page.waitForFunction(()=>(window as any).game.scene.getScene('Battle').phase!=='player_pick');
       await page.waitForFunction(()=>{
         const g=(window as any).game;
         return g.scene.isActive('Beach')||g.scene.getScene('Battle').phase==='player_pick';
       });
-      if(await page.evaluate(()=>(window as any).game.scene.isActive('Beach')))break;
+    };
+    const read=()=>page.evaluate(()=>{
+      const s=(window as any).game.scene.getScene('Battle');
+      return {cue:s.children.getByName('spar-cue').text,brace:s.children.getByName('spar-brace').visible,
+        hp:s.state.playerFish.currentHp,shell:s.state.enemyFish.currentHp};
+    });
+    const first=await read();
+    await turn('attack');
+    const warning=await read();
+    expect(warning).toMatchObject({cue:'Claw raised',brace:true,hp:first.hp});
+    expect(warning.shell).toBeLessThan(first.shell);
+    // Never steer a beginner to attack the telegraphed claw.
+    expect(await page.evaluate(()=>{
+      const b=(window as any).game.scene.getScene('Battle');
+      return b.children.getByName('spar-brace').lineWidth > b.children.getByName('spar-attack').lineWidth;
+    })).toBe(true);
+    await photo('04b-claw');
+    await turn('attack'); // Wrong on purpose. The cue repeats until we understand it.
+    const missed=await read();
+    expect(missed.hp).toBeLessThan(first.hp);
+    expect(missed).toMatchObject({cue:'Claw raised',shell:warning.shell});
+    await photo('04c-mistake');
+    await turn('brace');
+    expect((await read()).hp).toBe(missed.hp);
+    for(let i=0;i<3;i++){
+      const {cue}=await read();
+      expect(['Claw raised','Shell open']).toContain(cue);
+      await turn(cue==='Shell open'?'attack':'brace');
     }
     await ready('Beach'); await page.waitForTimeout(550);
     expect(await state()).toMatchObject({lesson:'fish',modal:false,enemies:0,count:0});
@@ -72,17 +116,25 @@ async function lesson(page:Page,touch:boolean) {
     // An early second press during the wind-up must not spend the reel.
     await press('Space');
     await page.waitForFunction(()=>(window as any).game.scene.getScene('Beach').fishingPhase==='bite');
+    await photo('07b-hook');
+    expect(await page.evaluate(()=>{
+      const s=(window as any).game.scene.getScene('Beach');
+      return [s.fishingBar.visible,!!s.haul,s.fishingText.text.toLowerCase().includes('hook')];
+    })).toEqual([false,false,true]);
+    await press('Space');
+    await page.waitForFunction(()=>(window as any).game.scene.getScene('Beach').fishingPhase==='reel');
+    await page.waitForTimeout(155);
   };
   const reel=async()=>{
     await page.waitForFunction(()=>{
       const s=(window as any).game.scene.getScene('Beach');
-      return s.fishingPhase==='bite' && Math.abs(s.fishingMarkerX-s.fishingZone.x)<34;
+      return s.fishingPhase==='reel' && Math.abs(s.fishingMarkerX-s.fishingZone.x)<34;
     });
     await press('Space');
     await page.waitForFunction(()=>(window as any).game.scene.getScene('Beach').haul);
     await page.waitForTimeout(245);await photo('10-choice');
   };
-  return {start,press,move,photo,recruit,win,bite,reel,state,resume,ready,check};
+  return {start,press,move,photo,recruit,spar,win,bite,reel,state,resume,ready,drag,end,check};
 }
 
 for(const touch of [true,false])test.describe(touch?'Touch':'Keyboard',()=>{
@@ -119,22 +171,95 @@ for(const touch of [true,false])test.describe(touch?'Touch':'Keyboard',()=>{
     await photo('13-return');check();
   });
 
+  test('walk away from practice, cancel an early cast and recover without buying a second starter',async({page})=>{
+    const {start,recruit,move,press,state,resume,check}=await lesson(page,touch);
+    await start();
+    expect(await page.evaluate(()=>{
+      const s=(window as any).game.scene.getScene('Beach'),p=s.children.getByName('first-voyage');
+      return [p.list.some((x:any)=>x.visible && x.width>470),s.children.getByName('lesson-tools')?.visible,
+        s.children.getByName('wave-claw')?.visible];
+    })).toEqual([false,true,true]);
+    if (touch) await press('g',1186,56);
+    await press('t',1144,163);
+    expect(await page.evaluate(()=>(window as any).game.scene.getScene('Beach').teamOpen)).toBe(true);
+    await press('Space');
+    if (touch) await press('g',1186,56);
+    await recruit(2); const {uid}=await state();
+    await move('s',507);await press('Space');
+    await page.waitForFunction(()=>(window as any).game.scene.getScene('Beach').fishingPhase==='wait');
+    await press('Space');
+    expect(await state()).toMatchObject({uid,lesson:'practice',fishing:true,count:0,enemies:0});
+    expect(await page.evaluate(()=>{
+      const s=(window as any).game.scene.getScene('Beach');
+      return [s.children.getByName('lesson-tools').visible,s.shipButton.visible];
+    })).toEqual([false,false]);
+    expect(await page.evaluate(()=>(window as any).game.scene.getScene('Beach').reelHint.text)).toMatch(/early/i);
+    await press('Escape',153,637);
+    expect(await state()).toMatchObject({uid,lesson:'practice',fishing:false,count:0});
+    await resume();
+    expect(await state()).toMatchObject({uid,lesson:'practice',fishing:false,party:['Tidecrawler']});
+    await press('Space');
+    await page.waitForFunction(()=>(window as any).game.scene.getScene('Beach').fishingPhase==='bite');
+    if (touch) {
+      await page.setViewportSize({width:375,height:667});
+      await expect(page.locator('#rotate-prompt')).toBeVisible();
+      await page.setViewportSize({width:667,height:375});
+      await expect(page.locator('#rotate-prompt')).not.toBeVisible();
+      await page.waitForTimeout(260);
+    }
+    await press('Space');
+    await page.waitForFunction(()=>(window as any).game.scene.getScene('Beach').fishingPhase==='reel');
+    await resume();
+    expect(await state()).toMatchObject({uid,lesson:'practice',fishing:false,count:0,party:['Tidecrawler']});
+    check();
+  });
+
   test('skip the guide and take the original chest shortcut',async({page})=>{
     const {start,state,press,move,resume,check}=await lesson(page,touch);
-    await start();await press('k',944,178);
+    await start();await press('k',658,57);
     expect((await state()).lesson).toBeNull();
     await move('a',457);await press('Space');await press('3',1000,390);
     const expected={lesson:null,modal:false,party:['Mosscale'],rod:true,chest:false,enemies:2};
     expect(await state()).toMatchObject(expected);await resume();
     expect(await state()).toMatchObject(expected);check();
   });
+  test('the first real Cannonball Crab lets you carry Brace into normal combat once',async({page})=>{
+    const {start,move,press,ready,photo,drag,end,check}=await lesson(page,touch);
+    await start();
+    await move('a',449);await press('Space');await press('1',280,387);
+    await page.waitForTimeout(300);
+    // Follow the beach to the first patrol. No fixture, warp or battle trigger.
+    if(touch) await drag([165,510]);else await page.keyboard.down('a');
+    await page.waitForFunction(()=>(window as any).game.scene.getScene('Beach').battlePending);
+    if(touch) await end();else await page.keyboard.up('a');
+    await ready('Battle');await page.waitForTimeout(450);
+    const view=()=>page.evaluate(()=>{
+      const s=(window as any).game.scene.getScene('Battle');
+      const button=s.children.getByName('claw-response');
+      return {live:!s.sparring && s.enemyName==='Cannonball Crab',brace:!!button?.visible,
+        hp:s.state.playerFish.currentHp,pp:s.state.movePP.flame_jet,announcement:s.logText.text};
+    });
+    const original=await view();
+    expect(original).toMatchObject({live:true,brace:true});
+    expect(original.announcement).toMatch(/claw/i);
+    await photo('real-claw');
+    await press('b',451,657);
+    expect(await view()).toMatchObject({brace:false,hp:original.hp,pp:original.pp});
+    await press('Space',770,590);
+    await page.waitForFunction(()=>(window as any).game.scene.getScene('Battle').phase==='player_pick');
+    const next=await view();
+    expect(next.brace).toBe(false);
+    expect(next.pp).toBe(original.pp-1);
+    expect(next.hp).toBe(original.hp);
+    check();
+  });
   test('resume interrupted spar without replaying the choice, skip fight safely',async({page})=>{
-    const {start,recruit,press,state,resume,ready,check}=await lesson(page,touch);
-    await start();await recruit(3);
+    const {start,recruit,press,state,resume,ready,check,spar}=await lesson(page,touch);
+    await start();await recruit(3);await spar();
     const uid=(await state()).uid;
     await resume();
     expect(await state()).toMatchObject({lesson:'practice',uid,card:false,modal:false});
-    await press('Space');await ready('Battle');await press('Escape',154,655);
+    await spar();await press('Escape',154,655);
     await ready('Beach');await page.waitForTimeout(450);
     expect(await state()).toMatchObject({uid,lesson:null,party:['Mosscale'],count:0});
     check();
@@ -157,6 +282,12 @@ test('an injured practice save can lose and retry without a whiteout or duplicat
     .filter((s:any)=>s.isPlaying && s.key.startsWith('bgm-')).map((s:any)=>s.key));
   await press('Space');await ready('Battle');
   await expect.poll(activeMusic,{timeout:10000}).toEqual(['bgm-battle']);
+  await page.waitForTimeout(400);
+  await press('Space');
+  await page.waitForFunction(()=>{
+    const s=(window as any).game.scene.getScene('Battle');
+    return s.phase==='player_pick' && s.children.getByName('spar-cue')?.text==='Claw raised';
+  });
   await press('Space');await ready('Beach');
   await expect.poll(activeMusic).toEqual(['bgm-main']);
   await page.waitForTimeout(500);

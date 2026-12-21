@@ -9,11 +9,12 @@
 
 import { toggleMute } from './Audio';
 import MobileInput from './MobileInput';
-import { createHudButton, UI, TEXT } from '../ui/UIFactory';
+import { createHudButton, makeInteractive, UI, TEXT } from '../ui/UIFactory';
 
 export interface HUDCallbacks {
   onInventory: () => void;
   onTeam: () => void;
+  showLessonTools?: () => boolean;
 }
 
 export default class HUDManager {
@@ -78,6 +79,31 @@ export default class HUDManager {
     teamIcon.fillCircle(4 * ts, -2, 2 * ts);
     const teamHint = scene.add.text(0, labelY, 'CREW', hint).setOrigin(0.5);
     teamBtn.add([teamIcon, teamHint]);
+
+    // Keep both shortcuts available on demand during a new captain's lesson.
+    if (scene.registry.get('lesson')) {
+      const tools=scene.add.container(isMobile?1186:1214,56).setDepth(hudDepth).setName('lesson-tools');
+      const toggle=scene.add.rectangle(0,0,isMobile?146:110,70,0x102337,.92).setStrokeStyle(2,0xffd082);
+      const caption=scene.add.text(0,0,'Gear',TEXT.body({fontSize:'32px',color:'#ffda92'})).setOrigin(.5);
+      tools.add([toggle,caption]);
+      let open=false;
+      makeInteractive(toggle,{onClick:()=>{
+        open=!open;
+        caption.setText(open?'Close':'Gear');
+      }});
+      const sync=()=>{
+        const guided=!!scene.registry.get('lesson');
+        const available=callbacks.showLessonTools?.() ?? true;
+        tools.setVisible(guided && available);
+        for (const button of [teamBtn,bagBtn]) {
+          button.setVisible(!guided || (available && open)).setY(guided?163:topY+btnSize/2);
+        }
+        if (!guided) scene.events.off('postupdate',sync);
+      };
+      sync();
+      scene.events.on('postupdate',sync);
+      scene.events.once('shutdown',()=>scene.events.off('postupdate',sync));
+    }
 
     // ── Volume/Mute button ─────────────────────────────────────────────
     const volX = rightX - btnSize / 2 - 2 * (btnSize + pad);

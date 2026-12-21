@@ -159,6 +159,7 @@ Items below are currently procedural/placeholder and need themed pixel art asset
 | Right barricade crates | BeachScene `drawBeachScenery()` | Upper crate stack only (env-crate sprites) | Stacked weathered pirate crates, rope-tied, barnacles |
 | HUD inventory button | BeachScene `createHUD()` | Procedural wood frame + "I" text | Leather satchel/bag icon, pixel art |
 | HUD team button | BeachScene `createHUD()` | Procedural bubble frame + fish silhouette | Pokeball-style fish bubble icon, pixel art |
+| First-cast float and wake | FirstVoyageUI, line and moving float drawn at the bank | Small pixel float with a striped tip |
 | Battle clouds | BattleScene | Procedural ellipses | Pixel cloud sprites |
 
 > **Rule:** Every time you add a procedural placeholder, add a row here. When a real asset is generated and wired in, remove the row.

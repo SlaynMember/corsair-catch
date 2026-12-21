@@ -1,3 +1,5 @@
+import { clawDamage, crabCue, sparTurn, type SparAction } from '../systems/FirstVoyage';
+import { sparringUI } from '../ui/SparringUI';
 import { markGlint } from '../ui/Glint';
 import { adjustDamage, bond, catalog, chart, coast, journal, kind, MASTER, practice, ROLES, train } from '../systems/Expedition';
 import { playSfx, warmAudio } from '../systems/Audio';
@@ -90,6 +92,14 @@ export default class BattleScene extends Phaser.Scene {
   private phase: BattlePhase = 'player_pick';
   private isBoss = false;
   private sparring = false;
+  private coach?: ReturnType<typeof sparringUI>;
+  private sparStep=0;
+  private doubleClaw=false;
+  private sparFocus:SparAction='attack';
+  private braceKey?:Phaser.Input.Keyboard.Key;
+  private armedAt=0;
+  private openingClaw?:Phaser.GameObjects.Container;
+  private braced=false;
   private closeScore?: () => void;
 
   // UI refs
@@ -177,6 +187,12 @@ export default class BattleScene extends Phaser.Scene {
     this.isWildFish     = data.isWildFish ?? false;
     this.isBoss         = data.isBoss ?? false;
     this.sparring = data.sparring === true;
+    this.coach=undefined;
+    this.openingClaw=undefined;
+    this.braced=false;
+    this.sparStep=0;
+    this.sparFocus='attack';
+    this.doubleClaw=this.sparring && Math.random()<.5;
     this.fishSpriteData = data.fishSpriteData;
     this.enemySpriteKey = data.enemySpriteKey;
 
@@ -244,8 +260,18 @@ export default class BattleScene extends Phaser.Scene {
     this.phase = 'player_pick';
     this.logQueue = [];
 
-    this.buildUI();
-    this.updateHpBars();
+    if (this.sparring) {
+      this.drawBeach(1280,720);
+      this.enemyShape=this.buildFishShape(920,200,enemyFish,true);
+      this.playerShape=this.buildFishShape(340,330,playerFish,false);
+      const move=MOVES[playerFish.moves[0]] ?? MOVES.tackle;
+      this.coach=sparringUI(this,playerFish,enemyFish,move.name,action=>this.playSpar(action));
+      this.coach.ready(0,this.doubleClaw);
+      this.armedAt=this.time.now+180;
+    } else {
+      this.buildUI();
+      this.updateHpBars();
+    }
 
     this.closeScore = warmAudio(this, [...party, ...this.enemyParty]);
 
@@ -257,6 +283,7 @@ export default class BattleScene extends Phaser.Scene {
       S: this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.S),
       D: this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.D),
     };
+    this.braceKey=this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.B);
     this.confirmKey = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
     this.escKey     = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.ESC);
     this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.C);
@@ -264,7 +291,7 @@ export default class BattleScene extends Phaser.Scene {
     this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.I);
 
     this.menuCursor = 0;
-    this.updateMenuCursor();
+    if (!this.sparring) this.updateMenuCursor();
 
     // The four move buttons and the action row are direct touch targets.
     // A floating joystick or ACT button here would overlap them.
@@ -276,9 +303,10 @@ export default class BattleScene extends Phaser.Scene {
     });
 
     const eName = this.fishDisplayName(enemyFish);
-    if (this.sparring) {
-      this.setLog(MobileInput.IS_MOBILE ? 'Tap a move to hit my shell!' : 'Pick a move with arrows. SPACE to hit!');
-    } else this.setLog(this.isBoss ? `${this.enemyName} sends out ${eName}!` : `A wild ${eName} appeared!`);
+    if (!this.sparring) this.setLog(this.isBoss ? `${this.enemyName} sends out ${eName}!` : `A wild ${eName} appeared!`);
+    if (!this.sparring && !this.isBoss && !this.isWildFish && this.returnScene==='Beach' && this.enemySpriteKey==='crab-basic') {
+      this.offerBrace();
+    }
     this.cameras.main.fadeIn(350, 0, 0, 0);
 
     this.ready = true;
@@ -393,16 +421,8 @@ export default class BattleScene extends Phaser.Scene {
     }
 
     // ── Team & Item buttons ──────────────────────────────────────────────
-    if (this.sparring) {
-      const skip = this.add.rectangle(154,655,268,86,0x164559).setDepth(10).setStrokeStyle(3,0xffcf79);
-      this.add.text(154,655,MobileInput.IS_MOBILE ? 'Skip lesson' : 'Skip lesson [Esc]', {
-        fontFamily:'PokemonDP',fontSize:'30px',color:'#fff3d9',
-      }).setOrigin(.5).setDepth(11);
-      makeInteractive(skip, {onClick:()=>this.finishPractice('skip')});
-    } else {
-      this.buildActionButton(90, 670, 'TEAM', 'T', () => this.onTeamButton());
-      this.buildActionButton(230, 670, 'ITEMS', 'I', () => this.onItemButton());
-    }
+    this.buildActionButton(90, 670, 'TEAM', 'T', () => this.onTeamButton());
+    this.buildActionButton(230, 670, 'ITEMS', 'I', () => this.onItemButton());
 
     // ── Fish shapes ────────────────────────────────────────────────────────
     this.enemyShape  = this.buildFishShape(920, 200, this.state.enemyFish,  true);
@@ -609,7 +629,7 @@ export default class BattleScene extends Phaser.Scene {
       // Main button background
       const bg  = this.add.rectangle(0, 0, 252, 52, tColor);
       bg.setStrokeStyle(3, 0x2c1011);
-      makeInteractive(bg, { mobilePad: 0, hitW: 272, hitH: this.sparring ? 90 : 68 });
+      makeInteractive(bg, { mobilePad: 0, hitW: 272, hitH: 68 });
 
       // Inner highlight (top edge lighter)
       const highlight = this.add.rectangle(0, -18, 244, 8, 0xffffff, 0.12);
@@ -779,6 +799,33 @@ export default class BattleScene extends Phaser.Scene {
     bg.on('pointerdown', () => {
       if (this.phase === 'player_pick' && !this.itemPanelOpen && !this.itemTargetOpen && !this.teamSwapOpen) onClick();
     });
+  }
+
+  // The first home crab shows the same tell as the coach. Brace is a
+  // one-use reaction before picking a move. It never costs an attack or PP.
+  private offerBrace() {
+    this.setLog('Claw raised! Brace or pick a move.');
+    this.enemyShape.setAngle(16).setY(178);
+    this.openingClaw=this.add.container(451,657).setName('claw-response').setDepth(12);
+    const bg=this.add.rectangle(0,0,256,96,0x164559).setStrokeStyle(3,0xffcf79);
+    const label=this.add.text(0,0,MobileInput.IS_MOBILE?'Brace':'Brace  [B]',
+      TEXT.body({fontSize:'36px',color:'#fff4db'})).setOrigin(.5);
+    this.openingClaw.add([bg,label]);
+    makeInteractive(bg,{mobilePad:0,onClick:()=>this.blockClaw()});
+  }
+
+  private blockClaw() {
+    if (!this.openingClaw?.visible || this.phase!=='player_pick' || this.itemPanelOpen ||
+        this.itemTargetOpen || this.teamSwapOpen) return;
+    this.braced=true;
+    this.lowerClaw();
+    this.setLog('Guard up! Pick a move.');
+  }
+
+  private lowerClaw() {
+    if (!this.openingClaw?.visible) return;
+    this.openingClaw.setVisible(false);
+    this.enemyShape.setAngle(0).setY(200);
   }
 
   private onTeamButton() {
@@ -1280,6 +1327,26 @@ export default class BattleScene extends Phaser.Scene {
       }
     }
 
+    if (this.coach) {
+      // Consume edges even while animating. No held or buffered command can
+      // answer a cue the player has not seen.
+      const down=Phaser.Input.Keyboard.JustDown;
+      const skip=down(this.escKey), select=down(this.confirmKey), brace=this.braceKey && down(this.braceKey);
+      const right=down(this.cursors.right!) || down(this.wasdKeys.D);
+      const left=down(this.cursors.left!) || down(this.wasdKeys.A);
+      if (skip) this.playSpar('skip');
+      else if (this.phase==='player_pick') {
+        if (this.sparStep>0 && (right || left)) {
+          this.sparFocus=right?'brace':'attack';
+          this.coach.focus(this.sparFocus);
+        }
+        if (brace || select) this.playSpar(brace?'brace':this.sparFocus);
+      }
+      return;
+    }
+
+    if (this.openingClaw?.visible && this.braceKey && Phaser.Input.Keyboard.JustDown(this.braceKey)) this.blockClaw();
+
     // ── Team swap panel input (takes over when open) ──────────────────
     // ── Item panel keyboard navigation ─────────────────────────────────
     if (this.itemPanelOpen || this.itemTargetOpen) {
@@ -1369,12 +1436,6 @@ export default class BattleScene extends Phaser.Scene {
       }
     }
 
-    if (this.sparring) {
-      if (Phaser.Input.Keyboard.JustDown(this.escKey)) this.finishPractice('skip');
-      return;
-    }
-
-    // C key = attempt catch (wild fish only)
     const cKey = this.input.keyboard!.keys[Phaser.Input.Keyboard.KeyCodes.C];
     if (cKey && Phaser.Input.Keyboard.JustDown(cKey) && this.isWildFish) {
       this.attemptCatch();
@@ -1653,6 +1714,7 @@ export default class BattleScene extends Phaser.Scene {
 
     this.phase = 'animating';
     this.setButtonsEnabled(false);
+    this.lowerClaw();
     this.state.movePP[moveId]--;
     this.refreshPPDisplay(btnIdx, moveId);
 
@@ -1681,7 +1743,7 @@ export default class BattleScene extends Phaser.Scene {
       const book=journal(this.registry);
       const hit=adjustDamage(damage,train(book,member),true);
       this.state.enemyFish.currentHp = Math.max(0, this.state.enemyFish.currentHp - hit);
-      if (!this.sparring && move.power>0 && practice(book,member)) {
+      if (move.power>0 && practice(book,member)) {
         this.state.movePP[MASTER]=MOVES[MASTER].pp;
         this.refreshMoves=true;
         this.qLog(`${this.fishDisplayName(member)} mastered Breaker Cut!`);
@@ -1702,6 +1764,9 @@ export default class BattleScene extends Phaser.Scene {
   }
 
   private enemyTurn() {
+    this.lowerClaw();
+    const blocked=this.braced;
+    this.braced=false;
     const enemy  = this.state.enemyFish;
     const player = this.state.playerFish;
 
@@ -1742,7 +1807,10 @@ export default class BattleScene extends Phaser.Scene {
         this.wards.add(player.uid);
         this.qLog('Bond shield halved the hit!');
       }
-      player.currentHp = Math.max(0, player.currentHp - adjustDamage(damage,t,false,ward));
+      const incoming=adjustDamage(damage,t,false,ward);
+      const dealt=clawDamage(incoming,blocked);
+      if (blocked) this.qLog(`Brace blocked ${incoming-dealt} damage!`);
+      player.currentHp = Math.max(0, player.currentHp - dealt);
       this.tryApplyStatus(move, player, 'player');
     }
 
@@ -1772,19 +1840,53 @@ export default class BattleScene extends Phaser.Scene {
   private nextPlayerTurn() {
     this.phase = 'player_pick';
     this.setButtonsEnabled(true);
-    this.setLog(this.sparring
-      ? (MobileInput.IS_MOBILE ? 'Still crabby! Tap a move again.' : 'Still crabby! SPACE to hit again.')
-      : 'What will you do?');
+    this.setLog('What will you do?');
   }
 
-  // The lesson uses normal PP, accuracy, damage, status and enemy turns.
-  // Fight on copies. Neither a loss nor a reload spends HP or farms XP.
+  // Stage the coach's shell on copies. Ordinary combat keeps its rolls,
+  // status, move mastery and rewards. No scarce item or real HP is at risk.
+  private playSpar(action:SparAction|'skip') {
+    if (!this.ready || !this.coach || this.phase==='result') return;
+    if (action==='skip') return this.finishPractice('skip');
+    if (this.phase!=='player_pick' || this.time.now<this.armedAt || (action==='brace' && this.sparStep===0)) return;
+    this.phase='animating';
+    const {enemyFish:crab,playerFish:fish}=this.state;
+    const step=sparTurn(this.sparStep,action,fish.currentHp,this.doubleClaw);
+    this.sparStep=step.step;
+    fish.currentHp=step.hp;
+    const move=MOVES[fish.moves[0]] ?? MOVES.tackle;
+    const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (step.hit) {
+      crab.currentHp=Math.max(0,crab.currentHp-crab.maxHp/3);
+      playSfx(this,this.getAttackSfx(move),{volume:.35});
+    } else if (step.blocked || action==='attack') {
+      playSfx(this,'sfx-battle-hit',{volume:.26});
+    }
+    if (!reduced && (step.hit || step.blocked || action==='attack')) {
+      const attacker=step.hit?this.playerShape:this.enemyShape;
+      this.tweens.add({targets:attacker,x:attacker.x+(step.hit?92:-92),duration:155,yoyo:true,ease:'Sine.easeOut'});
+      if (step.blocked) {
+        const shield=this.add.ellipse(340,306,230,190,0x77ffe8,.25).setStrokeStyle(7,0x1c9f94).setDepth(8);
+        this.tweens.add({targets:shield,alpha:0,delay:210,duration:300,onComplete:()=>shield.destroy()});
+      } else this.flashHit(step.hit?this.enemyShape:this.playerShape);
+    }
+    this.coach.resolve(step.hit?move.name+' hit the shell!':step.blocked?'Blocked!  6 damage stopped.':
+      action==='attack'?'Pinched!  6 damage. Try Brace.':'Safe, but I was open. Try Attack.');
+    if (step.result==='won' || step.result==='retry') return this.finishPractice(step.result);
+    this.time.delayedCall(810,()=>{
+      if (this.phase!=='animating' || !this.coach) return;
+      const raised=crabCue(this.sparStep,this.doubleClaw)==='raised';
+      this.enemyShape.setAngle(raised?16:0).setY(raised?178:200);
+      this.sparFocus='attack';
+      this.coach.next(this.sparStep,this.doubleClaw,step.result==='again');
+      this.phase='player_pick';
+    });
+  }
+
   private finishPractice(result:'won'|'retry'|'skip') {
-    if (this.phase==='result' || (result==='skip' && this.phase!=='player_pick')) return;
+    if (this.phase==='result') return;
     this.phase='result';
-    this.setButtonsEnabled(false);
-    this.setLog(result==='won' ? 'Oof! Good hit, Captain!' : result==='retry' ? 'My shell got lucky!' : 'Fair winds, Captain!');
-    this.time.delayedCall(result==='skip' ? 0 : 650,()=>{
+    this.time.delayedCall(result==='skip' ? 0 : 950,()=>{
       this.scene.stop();
       this.scene.resume(this.returnScene,{practice:result});
     });
@@ -1792,7 +1894,6 @@ export default class BattleScene extends Phaser.Scene {
 
   // ─── Outcome ──────────────────────────────────────────────────────────────
   private enemyFainted() {
-    if (this.sparring) return this.finishPractice('won');
     this.phase = 'result';
     const enemy = this.state.enemyFish;
     const player = this.state.playerFish;
@@ -1991,7 +2092,6 @@ export default class BattleScene extends Phaser.Scene {
   }
 
   private playerFainted() {
-    if (this.sparring) return this.finishPractice('retry');
     this.phase = 'result';
     this.playerShape.setVisible(false);
     playSfx(this, 'sfx-faint', { volume: 0.35 });
@@ -2246,7 +2346,7 @@ export default class BattleScene extends Phaser.Scene {
       return;
     }
     this.logText.setText(msg);
-    this.time.delayedCall(this.sparring ? 375 : this.isBoss ? 520 : 650, () => this.drainQueue(onDone));
+    this.time.delayedCall(this.isBoss ? 520 : 650, () => this.drainQueue(onDone));
   }
 
   private setButtonsEnabled(on: boolean) {

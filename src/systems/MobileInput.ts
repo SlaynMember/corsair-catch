@@ -9,7 +9,7 @@
  * Desktop users pay zero cost — constructor early-returns when IS_MOBILE is false.
  */
 
-type InputContext = 'overworld' | 'battle' | 'fishing' | 'dialogue' | 'sailing';
+type InputContext = 'overworld' | 'battle' | 'fishing' | 'line' | 'dialogue' | 'sailing';
 
 const JOYSTICK_BASE_RADIUS = 60;
 const JOYSTICK_THUMB_RADIUS = 20;
@@ -34,6 +34,7 @@ const CONTEXT_LABELS: Record<InputContext, string> = {
   overworld: 'ACT',
   battle: 'OK',
   fishing: 'REEL',
+  line: 'WAIT',
   dialogue: 'OK',
   sailing: 'DOCK',
 };
