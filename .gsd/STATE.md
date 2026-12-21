@@ -1,5 +1,12 @@
 # GSD State
 
+## Shore prompts and fleet selection
+
+- [Shore and fleet draft](https://6b28bc624735e7f7c146e212--corsair-catch-demo.netlify.app/) on `codex/shore-and-fleet` follows `dc38258`. The chart and crew drafts remain separate for review.
+- Home Beach, West Cove and East Pier now resolve the visible prompt and the action from the same target and range. Prompts sit six screen pixels from the art in the 1280×720 game view. The label can move underneath to avoid clipping or hiding the captain. The mobile HUD separates Log from Volume.
+- The fleet has five pages of four ships. Page controls change the preview, Back cancels, and only Set Sail equips an unlocked ship. On keyboard use A/D or left/right to select, W/S or up/down to page, Space to confirm and Escape to go back.
+- Run `npx playwright test e2e/shore.spec.ts --workers=1` and `npm test`. The new-game path walks to the chest and resumes after choosing a starter. Side interactions and an alternate equipped ship use Continue fixtures. Use `VOYAGE_URL` for a hosted draft and `SHOTS` for captures.
+
 ## Crew expeditions
 
 - `codex/crew-expeditions` follows `c374e50`. [Crew draft](https://6b28b9bd75a0ace4dd1fe55a--corsair-catch-demo.netlify.app/) is separate from the map draft. Keep production unchanged.

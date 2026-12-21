@@ -1,3 +1,4 @@
+import { mountPrompt, type ShoreInteraction } from '../ui/ShorePrompt';
 import { mountLog } from './LogScene';
 import { catalog, glint, WEST, journal, pool, sight } from '../systems/Expedition';
 import { makeInteractive } from '../ui/UIFactory';
@@ -253,8 +254,10 @@ export default class Beach3Scene extends Phaser.Scene {
     bindCoast(this, this.player, this.tmx, { x:spawnX, y:spawnY });
     this.shadow?.setPosition(this.player.x, this.player.y + 16);
     watchPosition(this, this.player);
-    mountLog(this, WEST, () => this.ready && !this.isFishing && !this.battlePending &&
-      !this.invOpen && !this.teamOpen && !this.dlgOpen && !this.sceneTransitioning,
+    const exploring = () => this.ready && !this.isFishing && !this.battlePending &&
+      !this.invOpen && !this.teamOpen && !this.dlgOpen && !this.sceneTransitioning;
+    mountPrompt(this, this.player, () => exploring() ? this.shoreAction() : undefined);
+    mountLog(this, WEST, exploring,
       () => {
         this.player.setVelocity(0,0);
         this.mobileInput?.setEnabled(false);
@@ -397,14 +400,6 @@ export default class Beach3Scene extends Phaser.Scene {
     }
     this.duelPirateA.setFlipX(false);
     this.duelPirateB.setFlipX(true);
-  }
-
-  private checkDuelApproach(spaceJustDown: boolean) {
-    if (this.duelState !== 'fighting') return;
-    const dist = Math.hypot(this.player.x - DUEL_X, this.player.y - DUEL_Y);
-    if (dist < DUEL_APPROACH && spaceJustDown) {
-      this.startDuelDialogue();
-    }
   }
 
   private startDuelDialogue() {
@@ -1177,23 +1172,16 @@ export default class Beach3Scene extends Phaser.Scene {
   // ═══════════════════════════════════════════════════════════════════════════
   // SPACE ACTIONS
   // ═══════════════════════════════════════════════════════════════════════════
-  private checkSpaceActions(spaceJustDown: boolean) {
-    if (!spaceJustDown || !this.player) return;
-    if (this.isFishing) return;
-
-    // Check duel approach first
-    this.checkDuelApproach(true);
-    if (this.duelState === 'dialogue' || this.duelState === 'battle') return;
-
-    const px = this.player.x;
-    const feetY = this.player.y + 16;
-    if (isInZone(px, feetY, this.tmx.fishing)) {
-      if (!this.registry.get('hasRod')) {
-        this.openDialogue(['You need a fishing rod first!']);
-        return;
-      }
-      this.startFishing();
-      return;
+  private shoreAction(): ShoreInteraction | undefined {
+    if (this.duelState==='dialogue' || this.duelState==='battle') return;
+    if (this.duelState==='fighting' && Math.hypot(this.player.x-DUEL_X,this.player.y-DUEL_Y)<DUEL_APPROACH) {
+      return {id:'duel',anchor:this.duelContainer,verb:'Challenge',act:()=>this.startDuelDialogue()};
+    }
+    if (isInZone(this.player.x,this.player.y+16,this.tmx.fishing)) {
+      return {id:'fish',anchor:this.player,verb:'Cast',act:()=>{
+        if (!this.registry.get('hasRod')) this.openDialogue(['You need a fishing rod first!']);
+        else this.startFishing();
+      }};
     }
   }
 
@@ -1281,7 +1269,7 @@ export default class Beach3Scene extends Phaser.Scene {
     this.tickPirateDuel(delta);
 
     this.handleMovement(delta);
-    this.checkSpaceActions(spaceJustDown);
+    if (spaceJustDown && !this.battlePending) this.shoreAction()?.act?.();
     this.updateEnemies(delta);
     this.checkEnemyCollisions();
     this.depthSort();

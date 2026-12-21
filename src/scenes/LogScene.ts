@@ -17,7 +17,7 @@ const touch=MobileInput.IS_MOBILE;
 
 export function mountLog(scene:Phaser.Scene, habitat:string, available:()=>boolean, pause:()=>void) {
   const shore = scene.scene.key!=='StormReef';
-  const holder=scene.add.container(shore ? 978 : 1158,56).setDepth(26);
+  const holder=scene.add.container(shore ? (touch ? 904 : 978) : 1158,56).setName('open-log').setDepth(26);
   const bg=scene.add.rectangle(0,0,176,70,ink,.95).setStrokeStyle(3,gold);
   const label=scene.add.text(0,0,touch?'LOG':'LOG  [L]',{fontFamily:'PokemonDP',fontSize:'32px',color:amber}).setOrigin(.5);
   holder.add([bg,label]);

@@ -101,7 +101,7 @@ for (const touch of [true,false]) test.describe(touch?'Touch':'Desktop',()=>{
     await press('Enter',640,374); await ready('Beach');
     await press('p',112,57);
     await page.waitForFunction(()=>(window as any).game.scene.getScene('Beach').shipOpen);
-    await press('Space',936,646); await ready('Sailing');
+    await press('Space',1054,630); await ready('Sailing');
     await press('q',640,30); await press('q',640,30);
     expect(await page.evaluate(()=>(window as any).game.scene.getScene('Sailing').destination.name)).toBe(CORAL);
     await move('x',1800); await move('y',1340);
@@ -172,7 +172,9 @@ test('saved Skull Island crew, glint portrait, bond shield, live swap and a seco
   const state=()=>page.evaluate(()=>{
     const s=(window as any).game.scene.getScene('Battle');
     if (!s.sys.isActive()) return null;
-    return {index:s.enemyPartyIndex,uid:s.state.playerFish.uid,move:s.moveButtons[0].getAt(5).text,wards:[...s.wards]};
+    const fish=s.state.playerFish;
+    return {index:s.enemyPartyIndex,uid:fish.uid,damaged:fish.currentHp<fish.maxHp,
+      move:s.moveButtons[0].getAt(5).text,wards:[...s.wards]};
   });
   let swapped=false;
   await page.waitForTimeout(550); await shot('skull');
@@ -180,8 +182,13 @@ test('saved Skull Island crew, glint portrait, bond shield, live swap and a seco
     await turn();
     const b=await state();
     if (!b) break;
-    if(b.index===0) expect(b.move).toContain('Nature ×2');
-    if(b.index===1 && !swapped) {
+    // A strong opening can end round one before the first incoming hit.
+    // Use the weaker move until a counterattack lands. A miss cannot consume the shield.
+    if (b.uid==='a') expect(b.wards.includes('a')).toBe(b.damaged);
+    if (b.index===0) expect(b.move).toContain('Nature ×2');
+    if (!swapped && !b.damaged) {
+      await press('Space',1048,590);
+    } else if (b.index===1 && !swapped) {
       expect(b.wards).toContain('a');
       await press('t',90,670);
       await page.waitForFunction(()=>(window as any).game.scene.getScene('Battle').teamSwapOpen);

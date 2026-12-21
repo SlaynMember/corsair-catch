@@ -1,3 +1,5 @@
+import { drawFleet, PAGES, PER_PAGE } from '../ui/FleetPanel';
+import { mountPrompt, type ShoreInteraction } from '../ui/ShorePrompt';
 import { markGlint } from '../ui/Glint';
 import { mountLog } from './LogScene';
 import { catalog, glint, HOME, journal, pool, sight } from '../systems/Expedition';
@@ -156,7 +158,6 @@ export default class BeachScene extends Phaser.Scene {
   private readonly chestX    = 440;
   private readonly chestY    = 460;
   private chestGlow?:        Phaser.GameObjects.Ellipse;
-  private chestHint?:        Phaser.GameObjects.Text;
   private sailHint?:         Phaser.GameObjects.Text;
   private fishHint?:         Phaser.GameObjects.Text;
 
@@ -335,7 +336,6 @@ export default class BeachScene extends Phaser.Scene {
     if (this.starterPicked) {
       this.chestContainer.setVisible(false);
       if (this.chestGlow) { this.chestGlow.destroy(); this.chestGlow = undefined; }
-      if (this.chestHint) { this.chestHint.destroy(); this.chestHint = undefined; }
       if (this.sailHint) this.sailHint.setVisible(true);
       if (this.fishHint) this.fishHint.setVisible(true);
       this.spawnEnemies();
@@ -454,8 +454,10 @@ export default class BeachScene extends Phaser.Scene {
     bindCoast(this, this.player, this.tmx, { x:spawnX, y:460 });
     this.shadow?.setPosition(this.player.x, this.player.y + 16);
     watchPosition(this, this.player, () => this.playtime);
-    mountLog(this, HOME, () => this.ready && !this.isFishing && !this.battlePending &&
-      !this.invOpen && !this.teamOpen && !this.dlgOpen && !this.starterPickerOpen && !this.talkOpen && !this.shipOpen && !this.sailTransitioning && !this.isPickingUp,
+    const exploring = () => this.ready && !this.isFishing && !this.battlePending &&
+      !this.invOpen && !this.teamOpen && !this.dlgOpen && !this.starterPickerOpen && !this.talkOpen && !this.shipOpen && !this.sailTransitioning && !this.isPickingUp;
+    mountPrompt(this, this.player, () => exploring() ? this.shoreAction() : undefined);
+    mountLog(this, HOME, exploring,
       () => {
         this.player.setVelocity(0,0);
         this.mobileInput?.setEnabled(false);
@@ -1009,22 +1011,6 @@ export default class BeachScene extends Phaser.Scene {
       ease:  'Sine.easeInOut',
     });
 
-    // "PRESS SPACE" hint text above chest (stored for cleanup)
-    this.chestHint = this.add.text(cx, cy - 133, MobileInput.IS_MOBILE ? 'Drag left to walk   •   ACT opens the chest' : 'PRESS SPACE', {
-      fontFamily: 'PokemonDP, monospace',
-      fontSize: '30px',
-      color: '#f0e8d8',
-      stroke: '#2c1011',
-      strokeThickness: 4,
-    }).setOrigin(0.5).setDepth(7);
-    this.tweens.add({
-      targets: this.chestHint,
-      alpha:   { from: 0.85, to: 1.0 },
-      duration: 700,
-      yoyo:    true,
-      repeat:  -1,
-      ease:    'Sine.easeInOut',
-    });
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -1223,7 +1209,6 @@ export default class BeachScene extends Phaser.Scene {
     // Remove chest + glow + hint
     this.chestContainer.setVisible(false);
     if (this.chestGlow)  { this.chestGlow.destroy();  this.chestGlow = undefined; }
-    if (this.chestHint)  { this.chestHint.destroy();  this.chestHint = undefined; }
 
     // Spawn crabs now that starter is picked
     this.spawnEnemies();
@@ -1756,7 +1741,7 @@ export default class BeachScene extends Phaser.Scene {
     }).setOrigin(0.5);
     button.add([bg, name]);
     if (!this.starterPicked) {
-      const note = this.add.text(24, 109, 'Sail with Tidecrawler\nor choose at the chest', {
+      const note = this.add.text(24, 109, MobileInput.IS_MOBILE ? 'Drag left to walk\nor sail with Tidecrawler' : 'Sail with Tidecrawler\nor choose at the chest', {
         fontFamily:'PokemonDP, monospace', fontSize:'25px', color:'#fff2c0', stroke:'#201327', strokeThickness:4,
       }).setDepth(20);
       const sync = () => note.setVisible(!this.starterPicked && button.visible && !this.starterPickerOpen);
@@ -1779,7 +1764,6 @@ export default class BeachScene extends Phaser.Scene {
       makeInteractive(close, { onClick: () => {
         if (this.invOpen) this.toggleInventory();
         else if (this.teamOpen) this.toggleTeamPanel();
-        else if (this.shipOpen) this.toggleShipSelection();
       } });
       this.mobileBackBtn = back;
     }
@@ -1835,7 +1819,6 @@ export default class BeachScene extends Phaser.Scene {
       this.starterOverlay.setVisible(false);
       this.chestContainer.setVisible(false);
       if (this.chestGlow) { this.chestGlow.destroy(); this.chestGlow = undefined; }
-      if (this.chestHint) { this.chestHint.destroy(); this.chestHint = undefined; }
       if (this.sailHint) this.sailHint.setVisible(true);
       if (this.fishHint) this.fishHint.setVisible(true);
       this.spawnEnemies();
@@ -1975,7 +1958,7 @@ export default class BeachScene extends Phaser.Scene {
     this.tickFishermanNPC(delta);
     this.checkEnemyCollisions();
     if (this.battlePending) return;
-    this.checkSpaceActions(spaceJustDown);
+    if (spaceJustDown && !this.battlePending) this.shoreAction()?.act?.();
     this.depthSort();
 
     // Transition zone checks (with cooldown to prevent spawn-inside-zone loops)
@@ -2244,63 +2227,30 @@ export default class BeachScene extends Phaser.Scene {
   // ═══════════════════════════════════════════════════════════════════════════
   // SPACE INTERACTIONS
   // ═══════════════════════════════════════════════════════════════════════════
-  private checkSpaceActions(spaceJustDown: boolean) {
-    if (!spaceJustDown || !this.player) return;
-
-    // Guard: starter picker is handled in tickStarterPicker, not here
-    if (this.starterPickerOpen) return;
-
-    const px = this.player.x;
-    const py = this.player.y + 16;  // use feet position for interaction range checks
-    const RANGE = 50;
-    const SIGN_RANGE = 40;
-
-    // Chest interaction (only if starter not yet picked)
-    if (!this.starterPicked) {
-      if (Math.hypot(this.chestX - px, this.chestY - py) < RANGE) {
-        this.showStarterPicker();
-        return;
-      }
+  private shoreAction(): ShoreInteraction | undefined {
+    // Use the same priority and ranges for the visible prompt and ACT / Space.
+    const px=this.player.x, py=this.player.y+16;
+    const chest=!this.starterPicked && this.chestContainer.visible;
+    if (chest && Math.hypot(this.chestX-px,this.chestY-py)<50) {
+      return {id:'chest',anchor:this.chestContainer,verb:'Open',act:()=>this.showStarterPicker()};
     }
-
-    // Captain NPC interaction (use live container position since NPC paces)
-    if (Math.hypot(this.captainContainer.x - px, this.captainContainer.y - py) < RANGE) {
-      this.talkToCaptain();
-      return;
+    const captain=this.captainContainer;
+    if (Math.hypot(captain.x-px,captain.y-py)<50) {
+      return {id:'captain',anchor:captain,caption:captain.getData('label'),verb:'Talk',act:()=>this.talkToCaptain()};
     }
-
-    // Old Fisherman NPC interaction (disabled — moving to Beach 2)
-    // if (Math.hypot(this.fishermanContainer.x - px, this.fishermanContainer.y - py) < RANGE) {
-    //   this.talkToFisherman();
-    //   return;
-    // }
-
-    // Ground items & signs
     for (const item of this.groundItems) {
-      if (item.collected) continue;
-      const r = item.isSign ? SIGN_RANGE : RANGE;
-      if (Math.hypot(item.x - px, item.y - py) < r) {
-        if (item.isSign && item.signLines) {
-          this.openDialogue(item.signLines);
-        } else {
-          this.collectItem(item);
-        }
-        return;
-      }
+      if (item.collected || Math.hypot(item.x-px,item.y-py)>=(item.isSign?40:50)) continue;
+      return { id:item.id,anchor:item.container,verb:item.isSign?'Read':item.name,
+        act:()=>item.isSign && item.signLines ? this.openDialogue(item.signLines) : this.collectItem(item) };
     }
-
-    // Shore fishing — check if player feet overlap any TMX fishing zone
-    const feetY = this.player.y + 16;
-    const inFishZone = isInZone(px, feetY, this.tmx.fishing);
-    if (inFishZone && !this.isFishing) {
-      this.ensureCrew();
-      if (!this.registry.get('hasRod')) {
-        this.openDialogue(['You need a fishing rod first!', 'Pick a starter from the chest — it comes with a rod.']);
-        return;
-      }
-      this.startFishing();
-      return;
+    if (isInZone(px,py,this.tmx.fishing)) {
+      return {id:'fish',anchor:this.player,verb:'Cast',act:()=>{
+        this.ensureCrew();
+        if (!this.registry.get('hasRod')) this.openDialogue(['You need a fishing rod first!']);
+        else this.startFishing();
+      }};
     }
+    if (chest) return {id:'chest',anchor:this.chestContainer,verb:'Open'};
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -2422,7 +2372,7 @@ export default class BeachScene extends Phaser.Scene {
       this.player.setVelocity(0, 0);
       this.refreshInventoryUI();
     }
-    this.mobileBackBtn?.setVisible(this.invOpen || this.teamOpen || this.shipOpen);
+    this.mobileBackBtn?.setVisible(this.invOpen || this.teamOpen);
   }
 
   private refreshInventoryUI() {
@@ -2573,7 +2523,7 @@ export default class BeachScene extends Phaser.Scene {
       this.player.setVelocity(0, 0);
       this.refreshTeamUI();
     }
-    this.mobileBackBtn?.setVisible(this.invOpen || this.teamOpen || this.shipOpen);
+    this.mobileBackBtn?.setVisible(this.invOpen || this.teamOpen);
   }
 
   private refreshTeamUI() {
@@ -3058,58 +3008,7 @@ export default class BeachScene extends Phaser.Scene {
   // SHIP SELECTION UI
   // ═══════════════════════════════════════════════════════════════════════════
   private createShipSelectionUI() {
-    this.shipOverlay = this.add.container(W / 2, H / 2).setDepth(30);
-
-    const bg = this.add.rectangle(0, 0, W, H, 0x000000, 0.85).setInteractive();
-    const title = this.add.text(0, -310, 'SELECT YOUR SHIP', {
-      fontFamily: 'PixelPirate, monospace',
-      fontSize:   '36px',
-      color:      '#ffe066',
-    }).setOrigin(0.5);
-    const shipHintStr = MobileInput.IS_MOBILE
-      ? 'Tap a ship, then SET SAIL'
-      : 'A/D Choose   •   W/S Page   •   SPACE Set sail   •   ESC Close';
-    const hint = this.add.text(0, -270, shipHintStr, {
-      fontFamily: 'PokemonDP, monospace',
-      fontSize:   '12px',
-      color:      '#c8b890',
-    }).setOrigin(0.5);
-    const pageText = this.add.text(-240, 286, 'Page 1 / 5', {
-      fontFamily: 'PokemonDP, monospace',
-      fontSize:   '13px',
-      color:      '#f0e8d8',
-    }).setOrigin(0.5);
-
-    this.shipOverlay.add([bg, title, hint, pageText]);
-    this.shipOverlay.setData('pageText', pageText);
-    hint.setFontSize(22);
-    pageText.setFontSize(24);
-    const button = (x: number, width: number, label: string, action: () => void) => {
-      const bg = this.add.rectangle(x, 286, width, 70, 0x15535a).setStrokeStyle(3, 0xffda88);
-      const text = this.add.text(x, 286, label, {
-        fontFamily: 'PixelPirate', fontSize: '24px', color: '#fff4d7',
-      }).setOrigin(0.5);
-      this.shipOverlay.add([bg, text]);
-      makeInteractive(bg, { onClick: action });
-    };
-    const pageBy = (step: number) => {
-      this.shipPage = Phaser.Math.Wrap(this.shipPage + step, 0, Math.ceil(SHIPS.length / 4));
-      this.shipCursor = this.shipPage * 4;
-      this.refreshShipCards();
-    };
-    button(-424, 130, 'PREV', () => pageBy(-1));
-    button(-62, 130, 'NEXT', () => pageBy(1));
-    button(296, 350, 'SET SAIL', () => this.departOnSelectedShip());
-
-    const cardSlots: Phaser.GameObjects.Container[] = [];
-    for (let i = 0; i < 4; i++) {
-      const offX = (i - 1.5) * 280;
-      const card = this.add.container(offX, 0);
-      cardSlots.push(card);
-      this.shipOverlay.add(card);
-    }
-    this.shipOverlay.setData('cardSlots', cardSlots);
-
+    this.shipOverlay = this.add.container(0,0).setDepth(1000);
     if (!this.registry.has('selectedShip')) {
       this.registry.set('selectedShip', 0);
     }
@@ -3130,148 +3029,31 @@ export default class BeachScene extends Phaser.Scene {
     if (this.shipOpen) {
       this.player.setVelocity(0, 0);
       const selected = this.registry.get('selectedShip') as number || 0;
-      this.shipCursor = selected;
-      this.shipPage = Math.floor(selected / 4);
+      this.shipCursor = Math.max(0,SHIPS.findIndex(ship=>ship.spriteIndex===selected));
+      this.shipPage = Math.floor(this.shipCursor / PER_PAGE);
       this.refreshShipCards();
     }
-    this.mobileBackBtn?.setVisible(this.invOpen || this.teamOpen || this.shipOpen);
+    this.mobileBackBtn?.setVisible(this.invOpen || this.teamOpen);
   }
 
   private refreshShipCards() {
-    const cardSlots = this.shipOverlay.getData('cardSlots') as Phaser.GameObjects.Container[];
-    const pageText  = this.shipOverlay.getData('pageText') as Phaser.GameObjects.Text;
-    if (!cardSlots) return;
-
-    const fishCaught = (this.registry.get('fishCaughtTotal') as number) || 0;
-    const selectedShip = (this.registry.get('selectedShip') as number) || 0;
-    const startIdx = this.shipPage * 4;
-
-    pageText.setText(`Page ${this.shipPage + 1} / 5`);
-
-    for (let slot = 0; slot < 4; slot++) {
-      const card = cardSlots[slot];
-      card.removeAll(true);
-
-      const shipIndex = startIdx + slot;
-      if (shipIndex >= SHIPS.length) continue;
-
-      const ship = SHIPS[shipIndex];
-      const spriteIdx = ship.spriteIndex;
-      const unlocked = isShipUnlocked(spriteIdx, fishCaught);
-      const isCursor = shipIndex === this.shipCursor;
-      const isSelected = spriteIdx === selectedShip;
-
-      const cardW = 240;
-      const cardH = 440;
-      const bgColor = unlocked ? 0x3d1a10 : 0x1a1a1a;
-      const cardBg = this.add.rectangle(0, 0, cardW, cardH, bgColor);
-      const borderColor = isCursor ? 0xffe066 : (isSelected ? 0x44cc44 : 0x5a3a1a);
-      const borderWidth = isCursor ? 4 : 2;
-      cardBg.setStrokeStyle(borderWidth, borderColor);
-
-      const texKey = `ship-${String(spriteIdx).padStart(2, '0')}`;
-      let shipVisual: Phaser.GameObjects.GameObject;
-      if (unlocked && this.textures.exists(texKey)) {
-        shipVisual = this.add.image(0, -80, texKey).setDisplaySize(160, 160);
-      } else if (this.textures.exists(texKey)) {
-        const img = this.add.image(0, -80, texKey).setDisplaySize(160, 160);
-        img.setTint(0x222222);
-        img.setAlpha(0.5);
-        shipVisual = img;
-      } else {
-        shipVisual = this.add.rectangle(0, -80, 120, 100, 0x333333);
-      }
-
-      const nameStr = unlocked ? ship.name.toUpperCase() : 'LOCKED';
-      const nameColor = unlocked ? '#f0e8d8' : '#dfcaaa';
-      const nameTxt = this.add.text(0, 20, nameStr, {
-        fontFamily: 'PixelPirate, monospace',
-        fontSize:   '16px',
-        color:      nameColor,
-      }).setOrigin(0.5);
-
-      const classColor = unlocked ? 0x8b6b4d : 0x444444;
-      const classBg = this.add.rectangle(0, 52, 180, 22, classColor);
-      const classTxt = this.add.text(0, 52, unlocked ? ship.class.toUpperCase() : '???', {
-        fontFamily: 'PokemonDP, monospace',
-        fontSize:   '20px',
-        color:      unlocked ? '#f0e8d8' : '#555555',
-      }).setOrigin(0.5);
-
-      if (nameTxt.width > cardW - 12) nameTxt.setScale((cardW - 12) / nameTxt.width);
-      const children: Phaser.GameObjects.GameObject[] = [cardBg, shipVisual, nameTxt, classBg, classTxt];
-
-      if (unlocked) {
-        const stats = ship.baseStats;
-        const statLines = [
-          `HULL: ${stats.hull}`,
-          `SPEED: ${stats.speed}`,
-          `CARGO: ${stats.cargo}`,
-          `MANEUVER: ${stats.maneuver}`,
-        ];
-        statLines.forEach((line, li) => {
-          const st = this.add.text(0, 80 + li * 22, line, {
-            fontFamily: 'PokemonDP, monospace',
-            fontSize:   '20px',
-            color:      '#c8b890',
-          }).setOrigin(0.5);
-          children.push(st);
-        });
-
-        const rarityColors: Record<string, string> = {
-          common: '#aaaaaa', uncommon: '#44cc44', rare: '#4488ff', legendary: '#ffe066',
-        };
-        const rarityTxt = this.add.text(0, 166, ship.rarity.toUpperCase(), {
-          fontFamily: 'PokemonDP, monospace',
-          fontSize:   '20px',
-          color:      rarityColors[ship.rarity] || '#aaaaaa',
-        }).setOrigin(0.5);
-        children.push(rarityTxt);
-
-        if (isSelected) {
-          const eqBg  = this.add.rectangle(0, 195, 120, 22, 0x44cc44);
-          const eqTxt = this.add.text(0, 195, 'EQUIPPED', {
-            fontFamily: 'PokemonDP, monospace',
-            fontSize:   '20px',
-            color:      '#ffffff',
-          }).setOrigin(0.5);
-          children.push(eqBg, eqTxt);
-        }
-      } else {
-        const req = getUnlockRequirement(spriteIdx);
-        const lockIcon = this.add.text(0, -80, 'LOCKED', {
-          fontFamily: 'PixelPirate, monospace',
-          fontSize: '22px',
-          color: '#e9d8bc',
-          stroke: '#000000',
-          strokeThickness: 3,
-        }).setOrigin(0.5);
-        const reqTxt = this.add.text(0, 100, `Catch ${req} fish\nto unlock`, {
-          fontFamily: 'PokemonDP, monospace',
-          fontSize:   '22px',
-          color:      '#e9d8bc',
-          align:      'center',
-        }).setOrigin(0.5);
-        const progressTxt = this.add.text(0, 145, `(${fishCaught} / ${req})`, {
-          fontFamily: 'PokemonDP, monospace',
-          fontSize:   '20px',
-          color:      '#dfcaaa',
-        }).setOrigin(0.5);
-        children.push(lockIcon, reqTxt, progressTxt);
-      }
-
-      makeInteractive(cardBg, { mobilePad: 4, onClick: () => {
-        this.shipCursor = shipIndex;
+    drawFleet(this,this.shipOverlay,{
+      page:this.shipPage, cursor:this.shipCursor, equipped:this.registry.get('selectedShip') ?? 0,
+      catches:this.registry.get('fishCaughtTotal') ?? 0, requirement:getUnlockRequirement,
+      close:()=>this.toggleShipSelection(),
+      choose:index=>{this.shipCursor=index;this.refreshShipCards();},
+      turn:step=>{
+        this.shipPage=Phaser.Math.Wrap(this.shipPage+step,0,PAGES);
+        this.shipCursor=this.shipPage*PER_PAGE;
         this.refreshShipCards();
-      } });
-      card.add(children);
-      card.setScale(isCursor ? 1.04 : 0.95);
-    }
+      },
+      depart:()=>this.departOnSelectedShip(),
+    });
   }
 
   private tickShipSelection(spaceJustDown: boolean) {
     const totalShips = SHIPS.length;
-    const totalPages = Math.ceil(totalShips / 4);
+    const totalPages = PAGES;
 
     if (Phaser.Input.Keyboard.JustDown(this.escKey)) {
       this.toggleShipSelection();
@@ -3281,7 +3063,7 @@ export default class BeachScene extends Phaser.Scene {
     if (Phaser.Input.Keyboard.JustDown(this.wasd.A) || Phaser.Input.Keyboard.JustDown(this.cursors.left!)) {
       if (this.shipCursor > 0) {
         this.shipCursor--;
-        const newPage = Math.floor(this.shipCursor / 4);
+        const newPage = Math.floor(this.shipCursor / PER_PAGE);
         if (newPage !== this.shipPage) this.shipPage = newPage;
         this.refreshShipCards();
       }
@@ -3290,7 +3072,7 @@ export default class BeachScene extends Phaser.Scene {
     if (Phaser.Input.Keyboard.JustDown(this.wasd.D) || Phaser.Input.Keyboard.JustDown(this.cursors.right!)) {
       if (this.shipCursor < totalShips - 1) {
         this.shipCursor++;
-        const newPage = Math.floor(this.shipCursor / 4);
+        const newPage = Math.floor(this.shipCursor / PER_PAGE);
         if (newPage !== this.shipPage) this.shipPage = newPage;
         this.refreshShipCards();
       }
@@ -3299,7 +3081,7 @@ export default class BeachScene extends Phaser.Scene {
     if (Phaser.Input.Keyboard.JustDown(this.wasd.W) || Phaser.Input.Keyboard.JustDown(this.cursors.up!)) {
       if (this.shipPage > 0) {
         this.shipPage--;
-        this.shipCursor = this.shipPage * 4;
+        this.shipCursor = this.shipPage * PER_PAGE;
         this.refreshShipCards();
       }
     }
@@ -3307,7 +3089,7 @@ export default class BeachScene extends Phaser.Scene {
     if (Phaser.Input.Keyboard.JustDown(this.wasd.S) || Phaser.Input.Keyboard.JustDown(this.cursors.down!)) {
       if (this.shipPage < totalPages - 1) {
         this.shipPage++;
-        this.shipCursor = Math.min(this.shipPage * 4, totalShips - 1);
+        this.shipCursor = Math.min(this.shipPage * PER_PAGE, totalShips - 1);
         this.refreshShipCards();
       }
     }

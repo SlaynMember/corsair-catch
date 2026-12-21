@@ -1,3 +1,4 @@
+import { mountPrompt, type ShoreInteraction } from '../ui/ShorePrompt';
 import { mountLog } from './LogScene';
 import { catalog, glint, EAST, journal, pool, sight } from '../systems/Expedition';
 import { makeInteractive } from '../ui/UIFactory';
@@ -274,8 +275,10 @@ export default class Beach2Scene extends Phaser.Scene {
     bindCoast(this, this.player, this.tmx, { x:spawnX, y:spawnY });
     this.shadow?.setPosition(this.player.x, this.player.y + 16);
     watchPosition(this, this.player);
-    mountLog(this, EAST, () => this.ready && !this.isFishing && !this.battlePending &&
-      !this.invOpen && !this.teamOpen && !this.dlgOpen && !this.sceneTransitioning,
+    const exploring = () => this.ready && !this.isFishing && !this.battlePending &&
+      !this.invOpen && !this.teamOpen && !this.dlgOpen && !this.sceneTransitioning;
+    mountPrompt(this, this.player, () => exploring() ? this.shoreAction() : undefined);
+    mountLog(this, EAST, exploring,
       () => {
         this.player.setVelocity(0,0);
         this.mobileInput?.setEnabled(false);
@@ -1135,7 +1138,7 @@ export default class Beach2Scene extends Phaser.Scene {
     this.updateEnemies(delta);
     this.tickUncleNPC(delta);
     this.checkEnemyCollisions();
-    this.checkSpaceActions(spaceJustDown);
+    if (spaceJustDown && !this.battlePending) this.shoreAction()?.act?.();
     this.depthSort();
 
     // Left edge → Beach 1 (with cooldown to prevent spawn-inside-zone loop)
@@ -1202,26 +1205,16 @@ export default class Beach2Scene extends Phaser.Scene {
   // ═══════════════════════════════════════════════════════════════════════════
   // SPACE ACTIONS
   // ═══════════════════════════════════════════════════════════════════════════
-  private checkSpaceActions(spaceJustDown: boolean) {
-    if (!spaceJustDown || !this.player) return;
-    if (this.isFishing) return;
-
-    // Uncle Barnaby interaction (use container position since he stumbles around)
-    const px = this.player.x;
-    const py = this.player.y;
-    if (this.uncleContainer && Math.hypot(this.uncleContainer.x - px, this.uncleContainer.y - py) < 70) {
-      this.talkToUncle();
-      return;
+  private shoreAction(): ShoreInteraction | undefined {
+    const uncle=this.uncleContainer;
+    if (uncle && Math.hypot(uncle.x-this.player.x,uncle.y-this.player.y)<70) {
+      return {id:'barnaby',anchor:uncle,caption:this.uncleLabel,verb:'Talk',act:()=>this.talkToUncle()};
     }
-
-    const feetY = this.player.y + 16;
-    if (isInZone(px, feetY, this.tmx.fishing)) {
-      if (!this.registry.get('hasRod')) {
-        this.openDialogue(['You need a fishing rod first!']);
-        return;
-      }
-      this.startFishing();
-      return;
+    if (isInZone(this.player.x,this.player.y+16,this.tmx.fishing)) {
+      return {id:'fish',anchor:this.player,verb:'Cast',act:()=>{
+        if (!this.registry.get('hasRod')) this.openDialogue(['You need a fishing rod first!']);
+        else this.startFishing();
+      }};
     }
   }
 

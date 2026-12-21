@@ -69,12 +69,12 @@ export async function voyage(page: Page) {
     }
     await tap([112,57]);
     await page.waitForFunction(() => (window as any).game.scene.getScene('Beach').shipOpen);
-    await tap([578,646]);
+    await tap([1068,168]);
     expect(await page.evaluate(() => (window as any).game.scene.getScene('Beach').shipPage)).toBe(1);
-    await tap([216,646]);
+    await tap([212,168]);
     await tap([230,400]);
     await shot('ship');
-    await tap([936,646]);
+    await tap([1054,630]);
     await ready('Sailing');
     await page.waitForFunction(() => (window as any).game.scene.getScene('Sailing').nearestDockIsland?.name === 'Home Beach');
   }
