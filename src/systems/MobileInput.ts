@@ -16,11 +16,11 @@ const JOYSTICK_THUMB_RADIUS = 20;
 const JOYSTICK_MAX_DRAG = 50;
 const JOYSTICK_ZONE_RATIO = 0.4; // left 40% of screen
 
-const ACTION_BTN_RADIUS = 40;
+const ACTION_BTN_RADIUS = 48;
 const ACTION_BTN_MARGIN = 30; // from screen edges
 const ACTION_BTN_HIT_RADIUS = 56; // larger touch target than visual radius
 
-const BOOST_BTN_RADIUS = 34;
+const BOOST_BTN_RADIUS = 44;
 const BOOST_BTN_MARGIN_ABOVE_ACTION = 24;
 
 const UI_DEPTH = 1000;
@@ -35,33 +35,8 @@ const CONTEXT_LABELS: Record<InputContext, string> = {
   battle: 'OK',
   fishing: 'REEL',
   dialogue: 'OK',
-  sailing: 'ACT',
+  sailing: 'DOCK',
 };
-
-/** Read CSS safe-area-inset-* values and convert to Phaser game coordinates. */
-function getSafeAreaInsets(scene: Phaser.Scene): { top: number; right: number; bottom: number; left: number } {
-  const defaults = { top: 0, right: 0, bottom: 0, left: 0 };
-  try {
-    const style = getComputedStyle(document.documentElement);
-    const parse = (prop: string): number => parseFloat(style.getPropertyValue(prop)) || 0;
-    const cssTop = parse('--sai-top');
-    const cssRight = parse('--sai-right');
-    const cssBottom = parse('--sai-bottom');
-    const cssLeft = parse('--sai-left');
-    // Convert CSS pixels → game coordinates using Phaser's scale factor
-    const canvas = scene.game.canvas;
-    const scaleX = scene.scale.width / (canvas.clientWidth || scene.scale.width);
-    const scaleY = scene.scale.height / (canvas.clientHeight || scene.scale.height);
-    return {
-      top: cssTop * scaleY,
-      right: cssRight * scaleX,
-      bottom: cssBottom * scaleY,
-      left: cssLeft * scaleX,
-    };
-  } catch {
-    return defaults;
-  }
-}
 
 export default class MobileInput {
   static readonly IS_MOBILE: boolean =
@@ -86,8 +61,7 @@ export default class MobileInput {
   private actionContainer: Phaser.GameObjects.Container | null = null;
   private actionLabel: Phaser.GameObjects.Text | null = null;
   private actionPointerId: number = -1;
-  private actionDown: boolean = false;
-  private actionConsumed: boolean = false;
+  private actionPending = false;
 
   // --- Boost button (sailing only) ---
   private boostContainer: Phaser.GameObjects.Container | null = null;
@@ -97,35 +71,46 @@ export default class MobileInput {
 
   private currentContext: InputContext = 'overworld';
   private _enabled: boolean = true;
-  private boundPointerDown: (p: Phaser.Input.Pointer) => void;
-  private boundPointerMove: (p: Phaser.Input.Pointer) => void;
-  private boundPointerUp: (p: Phaser.Input.Pointer) => void;
+  private destroyed = false;
 
   constructor(scene: Phaser.Scene) {
     this.scene = scene;
-
-    if (!MobileInput.IS_MOBILE) {
-      // Bind no-ops so destroy() is safe
-      this.boundPointerDown = () => {};
-      this.boundPointerMove = () => {};
-      this.boundPointerUp = () => {};
-      return;
-    }
-
-    // Enable multi-touch (up to 4 pointers)
-    scene.input.addPointer(3);
+    if (!MobileInput.IS_MOBILE) return;
 
     this.createJoystick();
     this.createActionButton();
     this.createBoostButton();
+    scene.input.on('pointerdown', this.onPointerDown, this);
+    scene.input.on('pointermove', this.onPointerMove, this);
+    scene.input.on('pointerup', this.onPointerUp, this);
+    scene.input.on('pointerupoutside', this.onPointerUp, this);
+    scene.input.on('pointercancel', this.onPointerCancel, this);
+    scene.events.on('pause', this.reset, this);
+    scene.events.on('sleep', this.reset, this);
+    scene.events.on('postupdate', this.expireTap, this);
+    scene.events.once('shutdown', this.destroy, this);
+    scene.game.events.on('pause', this.reset, this);
+    scene.game.events.on('blur', this.reset, this);
+    scene.game.events.on('hidden', this.reset, this);
+    scene.scale.on('resize', this.reset, this);
+  }
 
-    this.boundPointerDown = this.onPointerDown.bind(this);
-    this.boundPointerMove = this.onPointerMove.bind(this);
-    this.boundPointerUp = this.onPointerUp.bind(this);
+  private expireTap() {
+    this.actionPending = false;
+  }
 
-    scene.input.on('pointerdown', this.boundPointerDown);
-    scene.input.on('pointermove', this.boundPointerMove);
-    scene.input.on('pointerup', this.boundPointerUp);
+  private reset() {
+    this.expireTap();
+    this.joystickPointerId = this.actionPointerId = this.boostPointerId = -1;
+    this.movementVector.x = this.movementVector.y = 0;
+    this.boostHeld = false;
+    this.joystickContainer?.setVisible(false);
+    this.joystickThumb?.setPosition(0, 0);
+    for (const control of [this.actionContainer, this.boostContainer]) {
+      if (!control) continue;
+      this.scene.tweens.killTweensOf(control);
+      control.setScale(1);
+    }
   }
 
   // =========================================================================
@@ -139,11 +124,11 @@ export default class MobileInput {
 
   /** True for one call after the action button is pressed (latch). */
   isActionJustDown(): boolean {
-    if (this.actionDown && !this.actionConsumed) {
-      this.actionConsumed = true;
-      return true;
-    }
-    return false;
+    // A valid tap can begin and end between two frames. Release only frees the
+    // finger. The edge lives until it is consumed, cancelled or this frame ends.
+    const pressed = this.actionPending;
+    this.expireTap();
+    return pressed;
   }
 
   /** True while the boost button is held (sailing only). */
@@ -155,53 +140,47 @@ export default class MobileInput {
   setEnabled(enabled: boolean): void {
     this._enabled = enabled;
     if (!MobileInput.IS_MOBILE) return;
-    if (!enabled) {
-      // Release any active pointers
-      this.joystickPointerId = -1;
-      this.movementVector = { x: 0, y: 0 };
-      this.actionPointerId = -1;
-      this.actionDown = false;
-      this.joystickContainer?.setVisible(false);
-      this.actionContainer?.setVisible(false);
-      this.boostContainer?.setVisible(false);
-    } else {
-      this.actionContainer?.setVisible(true);
-      this.boostContainer?.setVisible(this.currentContext === 'sailing');
-    }
+    if (!enabled) this.reset();
+    this.actionContainer?.setVisible(enabled);
+    this.boostContainer?.setVisible(enabled && this.currentContext === 'sailing');
   }
 
-  /** Switch context to update button labels and visibility. */
   showContextButtons(context: InputContext): void {
+    if (!MobileInput.IS_MOBILE || this.currentContext === context) return;
+    this.reset();
     this.currentContext = context;
-    if (!MobileInput.IS_MOBILE) return;
-
-    // Update action label and ensure visible
-    if (this.actionLabel) {
-      this.actionLabel.setText(CONTEXT_LABELS[context]);
-    }
-    this.actionContainer?.setVisible(true);
-
-    // Show boost button only in sailing context
-    if (this.boostContainer) {
-      this.boostContainer.setVisible(context === 'sailing');
-    }
+    this.setActionLabel(CONTEXT_LABELS[context]);
+    this.boostContainer?.setVisible(this._enabled && context === 'sailing');
   }
 
-  /** Tear down all UI and event listeners. */
+  setActionLabel(label: string) {
+    if (this.actionLabel?.text !== label) this.actionLabel?.setText(label);
+  }
+
   destroy(): void {
-    if (!MobileInput.IS_MOBILE) return;
-
-    this.scene.input.off('pointerdown', this.boundPointerDown);
-    this.scene.input.off('pointermove', this.boundPointerMove);
-    this.scene.input.off('pointerup', this.boundPointerUp);
-
+    if (!MobileInput.IS_MOBILE || this.destroyed) return;
+    this.destroyed = true;
+    this.setEnabled(false);
+    const { input, events, game, scale } = this.scene;
+    input.off('pointerdown', this.onPointerDown, this);
+    input.off('pointermove', this.onPointerMove, this);
+    input.off('pointerup', this.onPointerUp, this);
+    input.off('pointerupoutside', this.onPointerUp, this);
+    input.off('pointercancel', this.onPointerCancel, this);
+    events.off('pause', this.reset, this);
+    events.off('sleep', this.reset, this);
+    events.off('postupdate', this.expireTap, this);
+    events.off('shutdown', this.destroy, this);
+    game.events.off('pause', this.reset, this);
+    game.events.off('blur', this.reset, this);
+    game.events.off('hidden', this.reset, this);
+    scale.off('resize', this.reset, this);
     this.joystickContainer?.destroy();
     this.actionContainer?.destroy();
     this.boostContainer?.destroy();
-
-    this.joystickContainer = null;
-    this.actionContainer = null;
-    this.boostContainer = null;
+    this.joystickContainer = this.actionContainer = this.boostContainer = null;
+    this.actionLabel = this.boostLabel = null;
+    this.joystickBase = this.joystickThumb = null;
   }
 
   // =========================================================================
@@ -225,9 +204,8 @@ export default class MobileInput {
   private createActionButton(): void {
     const sw = this.scene.scale.width;
     const sh = this.scene.scale.height;
-    const sai = getSafeAreaInsets(this.scene);
-    const cx = sw - ACTION_BTN_RADIUS - ACTION_BTN_MARGIN - sai.right;
-    const cy = sh - ACTION_BTN_RADIUS - ACTION_BTN_MARGIN - sai.bottom;
+    const cx = sw - ACTION_BTN_RADIUS - ACTION_BTN_MARGIN;
+    const cy = sh - ACTION_BTN_RADIUS - ACTION_BTN_MARGIN;
 
     // Outer ring (wood brown)
     const ring = this.scene.add.circle(0, 0, ACTION_BTN_RADIUS, COLOR_WOOD, 0.9);
@@ -236,7 +214,7 @@ export default class MobileInput {
 
     const label = this.scene.add.text(0, 0, CONTEXT_LABELS[this.currentContext], {
       fontFamily: FONT_BODY,
-      fontSize: '18px',
+      fontSize: '27px',
       color: '#ffffff',
       stroke: '#000000',
       strokeThickness: 3,
@@ -253,14 +231,12 @@ export default class MobileInput {
   private createBoostButton(): void {
     const sw = this.scene.scale.width;
     const sh = this.scene.scale.height;
-    const sai = getSafeAreaInsets(this.scene);
     // Position above the action button
-    const cx = sw - ACTION_BTN_RADIUS - ACTION_BTN_MARGIN - sai.right;
+    const cx = sw - ACTION_BTN_RADIUS - ACTION_BTN_MARGIN;
     const cy =
       sh -
       ACTION_BTN_RADIUS -
       ACTION_BTN_MARGIN -
-      sai.bottom -
       ACTION_BTN_RADIUS * 2 -
       BOOST_BTN_MARGIN_ABOVE_ACTION;
 
@@ -269,7 +245,7 @@ export default class MobileInput {
 
     const label = this.scene.add.text(0, 0, 'BOOST', {
       fontFamily: FONT_BODY,
-      fontSize: '14px',
+      fontSize: '22px',
       color: '#ffffff',
       stroke: '#000000',
       strokeThickness: 3,
@@ -288,12 +264,14 @@ export default class MobileInput {
   // POINTER HANDLERS
   // =========================================================================
 
-  private onPointerDown(pointer: Phaser.Input.Pointer): void {
-    if (!this._enabled) return;
+  private onPointerDown(pointer: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[] = []): void {
+    if (!this._enabled || over.length > 0 || this.scene.game.isPaused) return;
+    if (pointer.id === this.joystickPointerId || pointer.id === this.actionPointerId || pointer.id === this.boostPointerId) return;
+    const tapAnywhere = this.currentContext === 'dialogue' || this.currentContext === 'fishing';
     const zoneEdge = this.scene.scale.width * JOYSTICK_ZONE_RATIO;
 
     // --- Joystick zone (left 40%) ---
-    if (pointer.x < zoneEdge && this.joystickPointerId === -1) {
+    if (!tapAnywhere && pointer.x < zoneEdge && this.joystickPointerId === -1) {
       this.joystickPointerId = pointer.id;
       this.joystickOrigin.x = pointer.x;
       this.joystickOrigin.y = pointer.y;
@@ -311,10 +289,9 @@ export default class MobileInput {
     }
 
     // --- Action button hit test (use larger touch radius for easier tapping) ---
-    if (this.actionPointerId === -1 && this.hitTestButton(pointer, this.actionContainer, ACTION_BTN_HIT_RADIUS)) {
+    if (this.actionPointerId === -1 && (tapAnywhere || this.hitTestButton(pointer, this.actionContainer, ACTION_BTN_HIT_RADIUS))) {
       this.actionPointerId = pointer.id;
-      this.actionDown = true;
-      this.actionConsumed = false;
+      this.actionPending = true;
       this.pulseButton(this.actionContainer, 0.9);
       return;
     }
@@ -323,7 +300,7 @@ export default class MobileInput {
     if (
       this.currentContext === 'sailing' &&
       this.boostPointerId === -1 &&
-      this.hitTestButton(pointer, this.boostContainer, BOOST_BTN_RADIUS)
+      this.hitTestButton(pointer, this.boostContainer, BOOST_BTN_RADIUS + 12)
     ) {
       this.boostPointerId = pointer.id;
       this.boostHeld = true;
@@ -366,6 +343,12 @@ export default class MobileInput {
     }
   }
 
+  private onPointerCancel(pointer?: Phaser.Input.Pointer) {
+    if (!pointer) return this.reset();
+    if (pointer.id === this.actionPointerId) this.expireTap();
+    this.onPointerUp(pointer);
+  }
+
   private onPointerUp(pointer: Phaser.Input.Pointer): void {
     // --- Joystick release ---
     if (pointer.id === this.joystickPointerId) {
@@ -384,7 +367,7 @@ export default class MobileInput {
     // --- Action button release ---
     if (pointer.id === this.actionPointerId) {
       this.actionPointerId = -1;
-      this.actionDown = false;
+      if (pointer.wasCanceled) this.expireTap();
       this.resetButtonScale(this.actionContainer);
     }
 
@@ -415,6 +398,7 @@ export default class MobileInput {
   /** Quick scale-down pulse for tactile feedback. */
   private pulseButton(container: Phaser.GameObjects.Container | null, scale: number): void {
     if (!container) return;
+    this.scene.tweens.killTweensOf(container);
     this.scene.tweens.add({
       targets: container,
       scaleX: scale,
@@ -427,6 +411,7 @@ export default class MobileInput {
   /** Restore button scale after release. */
   private resetButtonScale(container: Phaser.GameObjects.Container | null): void {
     if (!container) return;
+    this.scene.tweens.killTweensOf(container);
     this.scene.tweens.add({
       targets: container,
       scaleX: 1,

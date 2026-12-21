@@ -1,5 +1,12 @@
 # GSD State
 
+## Mobile review branch
+
+- `codex/mobile-storm-reef` starts at `9dd3ec83`. Keep production on `master` pending independent preview review.
+- First draft covers touch ownership, portrait pause, staged loading, and a playable round trip through fishing, battle and Continue. Run `npm run smoke` and `npx playwright test e2e/voyage.spec.ts --workers=1` headlessly.
+
+## Earlier milestone notes
+
 **Active Milestone:** M002: Boss Battles
 **Active Slice:** S01 complete — ready for S02
 **Phase:** slice-complete

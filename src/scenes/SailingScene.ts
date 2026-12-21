@@ -1,3 +1,4 @@
+import { warmAudio } from '../systems/Audio';
 import { SHIPS, ShipBlueprint } from '../data/ship-db';
 import MobileInput from '../systems/MobileInput';
 
@@ -199,6 +200,11 @@ export default class SailingScene extends Phaser.Scene {
   // ═══════════════════════════════════════════════════════════════════════════
   // CREATE
   // ═══════════════════════════════════════════════════════════════════════════
+  preload() {
+    const index = String(this.registry.get('selectedShip') ?? 0).padStart(2, '0');
+    this.load.image(`ship-${index}`, `/sprites/ships/ship-${index}.png`);
+  }
+
   create(data?: { shipId?: number }) {
     this.ready = false;
     this.transitioning = false;
@@ -213,8 +219,9 @@ export default class SailingScene extends Phaser.Scene {
     });
 
     // Resolve ship
-    const sid = data?.shipId ?? 1;
-    this.shipData = SHIPS.find(s => s.id === sid) ?? SHIPS[0];
+    const selected = this.registry.get('selectedShip') ?? 0;
+    this.shipData = SHIPS.find(s => data?.shipId ? s.id === data.shipId : s.spriteIndex === selected) ?? SHIPS[0];
+    this.nearestDockIsland = null;
 
     // ── World bounds ──────────────────────────────────────────────────────
     this.physics.world.setBounds(0, 0, WORLD_W, WORLD_H);
@@ -282,6 +289,7 @@ export default class SailingScene extends Phaser.Scene {
     // ── Fade in ───────────────────────────────────────────────────────────
     this.cameras.main.fadeIn(500, 0, 0, 0);
 
+    warmAudio(this);
     this.ready = true;
   }
 
@@ -765,7 +773,7 @@ export default class SailingScene extends Phaser.Scene {
     this.dockPrompt.add(bg);
 
     // Text
-    const dockHint = MobileInput.IS_MOBILE ? 'TAP  ACT  TO  DOCK' : 'PRESS  SPACE  TO  DOCK';
+    const dockHint = MobileInput.IS_MOBILE ? 'TAP  DOCK' : 'PRESS  SPACE  TO  DOCK';
     const txt = this.add.text(0, 0, dockHint, {
       fontFamily: 'PixelPirate',
       fontSize: '20px',
@@ -895,6 +903,8 @@ export default class SailingScene extends Phaser.Scene {
       return;
     }
 
+    this.checkDockProximity();
+
     // ── SPACE / mobile action → dock at island ────────────────────────────
     const spaceDown = Phaser.Input.Keyboard.JustDown(this.spaceKey) || (this.mobileInput?.isActionJustDown() ?? false);
     if (spaceDown && this.nearestDockIsland) {
@@ -907,9 +917,6 @@ export default class SailingScene extends Phaser.Scene {
 
     // ── Animate waves ──────────────────────────────────────────────────────
     this.animateWaves(_time, delta);
-
-    // ── Check dock proximity ──────────────────────────────────────────────
-    this.checkDockProximity();
 
     // ── Update island label visibility (fade based on distance) ───────────
     this.updateIslandLabels();
@@ -944,8 +951,9 @@ export default class SailingScene extends Phaser.Scene {
     if (U) vy = -speed; else if (D) vy = speed;
 
     // Normalize diagonal speed
-    if (vx !== 0 && vy !== 0) {
-      const norm = Math.SQRT1_2;
+    const magnitude = Math.hypot(vx, vy);
+    if (magnitude > speed) {
+      const norm = speed / magnitude;
       vx *= norm;
       vy *= norm;
     }
@@ -1154,19 +1162,19 @@ export default class SailingScene extends Phaser.Scene {
   // MOBILE RETURN BUTTON
   // ═══════════════════════════════════════════════════════════════════════════
   private buildMobileReturnButton() {
-    const btn = this.add.container(50, 50).setScrollFactor(0).setDepth(900);
-    const circle = this.add.circle(0, 0, 24, 0x8b3a2a, 0.85);
+    const btn = this.add.container(60, 100).setScrollFactor(0).setDepth(900);
+    const circle = this.add.circle(0, 0, 40, 0x662b22, 0.95);
     circle.setStrokeStyle(2, 0x2c1011);
     const txt = this.add.text(0, 0, 'BACK', {
       fontFamily: 'PokemonDP, monospace',
-      fontSize: '11px',
+      fontSize: '22px',
       color: '#f0e8d8',
       stroke: '#000000',
       strokeThickness: 2,
     }).setOrigin(0.5);
     btn.add([circle, txt]);
     circle.setInteractive(
-      new Phaser.Geom.Circle(0, 0, 34),
+      new Phaser.Geom.Circle(40, 40, 50),
       Phaser.Geom.Circle.Contains
     );
     circle.on('pointerdown', () => {

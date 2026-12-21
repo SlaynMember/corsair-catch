@@ -1,3 +1,5 @@
+import { playSfx, warmAudio } from '../systems/Audio';
+import { beachMap, queueBeach } from '../systems/GameAssets';
 import { FishInstance, FISH_SPECIES } from '../data/fish-db';
 import { FISH_SPRITE_DB, FishSpriteData } from '../data/fish-sprite-db';
 import { FISHING_ZONES, rollFishFromZone } from '../data/fishing-zones';
@@ -54,8 +56,6 @@ export default class Beach3Scene extends Phaser.Scene {
   private dlgChars   = 0;
   private dlgTimer   = 0;
   private spacePrev  = false;
-  private dlgTapped  = false;
-  private fishTapped = false;
 
   // ── Fishing ────────────────────────────────────────────────────────────────
   private isFishing        = false;
@@ -129,6 +129,10 @@ export default class Beach3Scene extends Phaser.Scene {
   // ═══════════════════════════════════════════════════════════════════════════
   // CREATE
   // ═══════════════════════════════════════════════════════════════════════════
+  preload() {
+    queueBeach(this, 3, this.registry.get('party'));
+  }
+
   create(data?: { from?: string }) {
     this.ready = false;
     this.sceneTransitioning = false;
@@ -137,7 +141,7 @@ export default class Beach3Scene extends Phaser.Scene {
     this.duelState = 'fighting';
 
     // ── TMX map data ──────────────────────────────────────────────────────
-    this.tmx = this.registry.get('tmx-beach3') as TMXMapData;
+    this.tmx = beachMap(this, 3);
     this.walkBounds = computeBoundingRect(this.tmx.walkable);
 
     // ── Background ────────────────────────────────────────────────────────
@@ -237,15 +241,12 @@ export default class Beach3Scene extends Phaser.Scene {
     if (MobileInput.IS_MOBILE) {
       this.mobileInput = new MobileInput(this);
       this.mobileInput.showContextButtons('overworld');
-      this.input.on('pointerdown', () => {
-        if (this.dlgOpen) this.dlgTapped = true;
-        if (this.isFishing) this.fishTapped = true;
-      });
     }
 
     // ── Resume from battle ────────────────────────────────────────────────
-    this.events.on('resume', () => this.onResume());
-    this.events.on('shutdown', () => {
+    this.events.on('resume', this.onResume, this);
+    this.events.once('shutdown', () => {
+      this.events.off('resume', this.onResume, this);
       this.ready = false;
       this.tweens.killAll();
       this.time.removeAllEvents();
@@ -253,6 +254,7 @@ export default class Beach3Scene extends Phaser.Scene {
       this.mobileInput = undefined;
     });
 
+    warmAudio(this);
     this.ready = true;
   }
 
@@ -482,7 +484,7 @@ export default class Beach3Scene extends Phaser.Scene {
       iv: { hp: 8, attack: 8, defense: 6, speed: 7 },
     };
 
-    this.sound.play('sfx-battle-intro', { volume: 0.4 });
+    playSfx(this, 'sfx-battle-intro', { volume: 0.4 });
     this.cameras.main.fadeOut(350, 0, 0, 0);
     this.cameras.main.once('camerafadeoutcomplete', () => {
       this.scene.launch('Battle', {
@@ -613,7 +615,7 @@ export default class Beach3Scene extends Phaser.Scene {
       iv: { hp: 5, attack: 5, defense: 5, speed: 5 },
     };
 
-    this.sound.play('sfx-battle-intro', { volume: 0.4 });
+    playSfx(this, 'sfx-battle-intro', { volume: 0.4 });
     this.cameras.main.fadeOut(350, 0, 0, 0);
     this.cameras.main.once('camerafadeoutcomplete', () => {
       this.scene.launch('Battle', {
@@ -689,7 +691,7 @@ export default class Beach3Scene extends Phaser.Scene {
         this.dlgTimer -= 38;
         this.dlgChars++;
         this.dlgText.setText(this.dlgFull.slice(0, this.dlgChars));
-        if (this.dlgChars % 3 === 0) this.sound.play('sfx-typewriter', { volume: 0.15 });
+        if (this.dlgChars % 3 === 0) playSfx(this, 'sfx-typewriter', { volume: 0.15 });
       }
       if (this.dlgChars >= this.dlgFull.length) this.dlgTyping = false;
       if (spaceJustDown) {
@@ -744,7 +746,7 @@ export default class Beach3Scene extends Phaser.Scene {
     const castDir = this.getCastDirection();
     this.player.setTexture(`pirate-cast-${castDir}-0`);
     this.player.setDisplaySize(64, 64);
-    this.sound.play('sfx-cast', { volume: 0.5 });
+    playSfx(this, 'sfx-cast', { volume: 0.5 });
   }
 
   private getCastDirection(): string {
@@ -903,7 +905,7 @@ export default class Beach3Scene extends Phaser.Scene {
         speed: 5 + Math.floor(Math.random() * 8),
       },
     };
-    this.sound.play('sfx-battle-intro', { volume: 0.4 });
+    playSfx(this, 'sfx-battle-intro', { volume: 0.4 });
     this.cameras.main.fadeOut(350, 0, 0, 0);
     this.cameras.main.once('camerafadeoutcomplete', () => {
       this.scene.launch('Battle', {
@@ -1201,9 +1203,7 @@ export default class Beach3Scene extends Phaser.Scene {
     if (!this.ready || !this.player) return;
 
     const spaceDown = this.spaceKey.isDown;
-    const spaceJustDown = (spaceDown && !this.spacePrev) || (this.mobileInput?.isActionJustDown() ?? false) || this.dlgTapped || this.fishTapped;
-    this.dlgTapped = false;
-    this.fishTapped = false;
+    const spaceJustDown = (this.mobileInput?.isActionJustDown() ?? false) || (spaceDown && !this.spacePrev);
     this.spacePrev = spaceDown;
 
     // I key — inventory

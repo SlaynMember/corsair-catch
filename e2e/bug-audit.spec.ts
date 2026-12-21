@@ -522,8 +522,12 @@ test.describe('Battle System', () => {
 // ─── Bug Category 7: Data Integrity ─────────────────────────────────────────
 
 test.describe('Data Integrity', () => {
-  test('TMX map data is loaded for all 3 beaches', async ({ page }) => {
+  test('Each beach has its own TMX data by the time it is playable', async ({ page }) => {
     await startNewGame(page);
+    for (const scene of ['Beach2', 'Beach3']) {
+      await page.evaluate(key => (window as any).warp(key), scene);
+      await page.waitForFunction(key => (window as any).game.scene.getScene(key).ready, scene);
+    }
     const tmxData = await page.evaluate(() => {
       const g = (window as any).game;
       return {

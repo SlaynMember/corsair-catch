@@ -8,9 +8,6 @@
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" type="image/png" href="/favicon.png" />
   <title>Corsair Catch</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet" />
   <style>
     @font-face {
       font-family: 'PixelPirate';
@@ -54,8 +51,9 @@
     #game-shell {
       position: relative;
       /* Full viewport — Phaser Scale.FIT handles 16:9 fitting inside this */
-      width: 100vw;
-      height: 100dvh;
+      width: calc(100vw - var(--sai-left) - var(--sai-right));
+      height: calc(100% - var(--sai-top) - var(--sai-bottom));
+      margin: var(--sai-top) var(--sai-right) var(--sai-bottom) var(--sai-left);
       overflow: hidden;
       touch-action: none;
       border: none;
@@ -109,7 +107,7 @@
     }
     #rotate-prompt .instructions {
       font-family: 'PokemonDP', sans-serif;
-      font-size: 16px;
+      font-size: 22px;
       color: #F0E8D8;
       line-height: 1.6;
       max-width: 300px;
@@ -119,7 +117,7 @@
       gap: 40px;
       margin-top: 8px;
       font-family: 'PokemonDP', sans-serif;
-      font-size: 14px;
+      font-size: 20px;
       color: #d4a574;
     }
     #rotate-prompt .control-item {
@@ -143,8 +141,9 @@
       0%, 100% { transform: rotate(0deg); }
       50% { transform: rotate(90deg); }
     }
-    @media (orientation: portrait) and (max-width: 1024px) {
-      #rotate-prompt.active { display: flex; }
+    #rotate-prompt.active { display: flex; }
+    @media (prefers-reduced-motion: reduce) {
+      #rotate-prompt .rotate-icon { animation: none; }
     }
   </style>
 </head>
@@ -162,11 +161,11 @@
     <div class="controls-hint">
       <div class="control-item">
         <div class="control-circle">👆</div>
-        <span>Left side<br/>Move</span>
+        <span>Drag left side<br/>to move</span>
       </div>
       <div class="control-item">
         <div class="control-circle">ACT</div>
-        <span>Right side<br/>Interact</span>
+        <span>Tap ACT<br/>to interact</span>
       </div>
     </div>
   </div>

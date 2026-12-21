@@ -1,4 +1,5 @@
-import { hasSave, loadGame, deleteSave } from '../systems/SaveSystem';
+import { queueBeach } from '../systems/GameAssets';
+import { hasSave, loadGame, deleteSave, resetVoyage } from '../systems/SaveSystem';
 
 export default class MainMenuScene extends Phaser.Scene {
   constructor() {
@@ -13,7 +14,7 @@ export default class MainMenuScene extends Phaser.Scene {
     // Warm ivory/cream title over teal ocean — ethereal watercolor sunrise
     const PAL = {
       title:       '#FFF8F0',   // warm ivory
-      titleShadow: '#D4A574',   // golden sand glow
+      titleShadow: '#552419',   // golden sand glow
       subtitle:    '#E8D5C4',   // soft driftwood
       btnBg:       0x1B6E78,    // deep teal (matches ocean)
       btnBgHex:    '#1B6E78',
@@ -25,17 +26,19 @@ export default class MainMenuScene extends Phaser.Scene {
       vignetteAlpha: 0.55,
     };
 
-    // ── Animated wave background ────────────────────────────────────────
-    this.anims.create({
-      key: 'wave-loop',
-      frames: this.anims.generateFrameNumbers('wave-sheet', { start: 0, end: 40 }),
-      frameRate: 8,
-      repeat: -1,
-    });
-    const waveBg = this.add.sprite(width / 2, height / 2, 'wave-sheet', 0)
-      .setDisplaySize(width, height)
-      .setDepth(-1);
-    waveBg.play('wave-loop');
+    if (this.textures.exists('wave-sheet')) {
+      if (!this.anims.exists('wave-loop')) {
+        this.anims.create({
+          key: 'wave-loop', frames: this.anims.generateFrameNumbers('wave-sheet', { start: 0, end: 40 }),
+          frameRate: 8, repeat: -1,
+        });
+      }
+      this.add.sprite(width / 2, height / 2, 'wave-sheet', 0)
+        .setDisplaySize(width, height).setDepth(-1).play('wave-loop');
+    } else if (this.textures.exists('bg-menu')) {
+      this.add.image(width / 2, height / 2, 'bg-menu').setDisplaySize(width, height).setDepth(-1);
+      this.add.rectangle(width / 2, height / 2, width, height, 0x10152d, 0.28);
+    } else this.cameras.main.setBackgroundColor(0x153d4d);
 
     // ── White/light vignette around edges ────────────────────────────────
     const vig = this.add.graphics().setDepth(0);
@@ -66,20 +69,24 @@ export default class MainMenuScene extends Phaser.Scene {
       vig.fillRect(width - i, 0, 1, height);
     }
 
-    // ── BGM — unlock audio context on first user interaction ────────────
-    // Mobile browsers block audio until a user gesture (tap/click).
-    // We attempt playback now (works on desktop), then re-trigger on first input.
-    const tryPlayBGM = () => {
-      if (this.sound.get('bgm-main')) return; // already playing
-      if ((this.sound as any).context?.state === 'suspended') {
-        (this.sound as any).context.resume();
-      }
-      this.sound.play('bgm-main', { loop: true, volume: 0.45 });
+    // Warm only the home scene while the title animates. Early input is
+    // accepted exactly once, even if the first map is still in flight.
+    let homeReady = false;
+    let enterWhenReady: (() => void) | undefined;
+    const progress = this.add.text(width / 2, height * .78, '', {
+      fontFamily: 'PokemonDP', fontSize: '30px', color: '#fff8e0', stroke: '#180b19', strokeThickness: 4,
+    }).setOrigin(.5).setDepth(4);
+    const loading = (fraction: number) => {
+      if (enterWhenReady) progress.setText(`Preparing the beach   ${Math.round(fraction * 100)}%`);
     };
-    tryPlayBGM();
-    // Belt-and-suspenders: also unlock on first touch/click/key
-    this.input.once('pointerdown', tryPlayBGM);
-    this.input.keyboard?.once('keydown', tryPlayBGM);
+    this.load.on('progress', loading);
+    this.load.once('complete', () => {
+      this.load.off('progress', loading);
+      homeReady = true;
+      enterWhenReady?.();
+    });
+    queueBeach(this, 1, loadGame()?.party);
+    this.load.start();
 
     // ── TITLE — dreamy letter-by-letter entrance ────────────────────────
     const titleStr = 'Corsair Catch';
@@ -89,7 +96,7 @@ export default class MainMenuScene extends Phaser.Scene {
       fontSize: '72px',
       color: PAL.title,
       stroke: PAL.titleShadow,
-      strokeThickness: 2,
+      strokeThickness: 5,
     };
 
     // Measure total width for centering
@@ -122,14 +129,14 @@ export default class MainMenuScene extends Phaser.Scene {
         y: titleY,
         alpha: 1,
         scale: 1,
-        duration: 700,
-        delay: 100 * i,
+        duration: 420,
+        delay: 34 * i,
         ease: 'Sine.easeOut',
       });
     }
 
     // After all letters land, gentle floating wave
-    const totalEntrance = 100 * titleStr.length + 700;
+    const totalEntrance = 34 * titleStr.length + 420;
     this.time.delayedCall(totalEntrance, () => {
       letters.forEach((letter, i) => {
         this.tweens.add({
@@ -163,8 +170,9 @@ export default class MainMenuScene extends Phaser.Scene {
     // ── SUBTITLE ────────────────────────────────────────────────────────
     const subtitle = this.add.text(width / 2, height * 0.34, 'Sail. Catch. Conquer.', {
       fontFamily: 'PokemonDP, sans-serif',
-      fontSize: '18px',
-      color: PAL.subtitle,
+      fontSize: '32px',
+      stroke: '#441b13', strokeThickness: 4,
+      color: '#fff2cc',
       fontStyle: 'italic',
     }).setOrigin(0.5).setAlpha(0).setDepth(2);
 
@@ -172,14 +180,15 @@ export default class MainMenuScene extends Phaser.Scene {
       targets: subtitle,
       alpha: 0.85,
       duration: 800,
-      delay: totalEntrance + 300,
+      delay: 230,
       ease: 'Sine.easeOut',
     });
 
     // ── BUTTONS — soft teal pill shapes with golden border ──────────────
-    const buttonDelay = totalEntrance + 800;
+    const buttonDelay = 100;
+    const btnW = 294, btnH = 76, radius = 24;
     const continueY = height * 0.48;
-    const newGameY  = saveExists ? height * 0.58 : height * 0.52;
+    const newGameY  = saveExists ? height * 0.63 : height * 0.52;
 
     let transitioning = false;
     const menuButtons: { bg: Phaser.GameObjects.Graphics; text: Phaser.GameObjects.Text; hitArea: Phaser.GameObjects.Rectangle; action: string }[] = [];
@@ -187,31 +196,34 @@ export default class MainMenuScene extends Phaser.Scene {
     const activateBtn = (action: string) => {
       if (transitioning) return;
       transitioning = true;
-      if (action === 'continue') {
-        const save = loadGame();
-        if (save) {
-          this.registry.set('_pendingSave', save);
-          this.registry.set('party', save.party);
-          this.registry.set('inventory', save.inventory);
+      const enter = () => {
+        progress.setText('');
+        if (action === 'continue') {
+          const save = loadGame();
+          if (save) {
+            resetVoyage(this.registry);
+            this.registry.set('_pendingSave', save);
+            this.registry.set('party', save.party);
+            this.registry.set('inventory', save.inventory);
+          }
+        } else {
+          deleteSave();
+          resetVoyage(this.registry);
         }
-      } else {
-        deleteSave();
-        this.registry.remove('party');
-        this.registry.remove('inventory');
-        this.registry.remove('_pendingSave');
-        this.registry.set('starterPicked', false);
+        // Dreamy white fade-out instead of black
+        this.cameras.main.fadeOut(600, 255, 255, 255);
+        this.cameras.main.once('camerafadeoutcomplete', () => {
+          this.scene.start('Beach');
+        });
+      };
+      if (homeReady) enter();
+      else {
+        enterWhenReady = enter;
+        loading(this.load.progress);
       }
-      // Dreamy white fade-out instead of black
-      this.cameras.main.fadeOut(600, 255, 255, 255);
-      this.cameras.main.once('camerafadeoutcomplete', () => {
-        this.scene.start('Beach');
-      });
     };
 
     const makeButton = (y: number, label: string, action: string) => {
-      const btnW = 240;
-      const btnH = 48;
-      const radius = 24;
 
       // Rounded pill background
       const bg = this.add.graphics().setDepth(2).setAlpha(0);
@@ -222,11 +234,11 @@ export default class MainMenuScene extends Phaser.Scene {
         bg.lineStyle(1.5, strokeColor, 0.6);
         bg.strokeRoundedRect(width / 2 - btnW / 2, y - btnH / 2, btnW, btnH, radius);
       };
-      drawBtn(PAL.btnBg, 0.65, PAL.btnStroke);
+      drawBtn(PAL.btnBg, 0.94, PAL.btnStroke);
 
       const txt = this.add.text(width / 2, y, label, {
         fontFamily: 'PiratesBay, serif',
-        fontSize: '24px',
+        fontSize: '32px',
         color: PAL.btnText,
       }).setOrigin(0.5).setAlpha(0).setDepth(3);
 
@@ -235,14 +247,14 @@ export default class MainMenuScene extends Phaser.Scene {
         .setInteractive({ useHandCursor: true })
         .setAlpha(0.001); // near-invisible but interactive
 
-      this.tweens.add({ targets: [bg, txt], alpha: 1, duration: 600, delay: buttonDelay, ease: 'Sine.easeOut' });
+      this.tweens.add({ targets: [bg, txt], alpha: 1, duration: 320, delay: buttonDelay, ease: 'Sine.easeOut' });
 
       hitArea.on('pointerover', () => {
-        drawBtn(PAL.btnBgHover, 0.75, PAL.btnStroke);
+        drawBtn(PAL.btnBgHover, 0.97, PAL.btnStroke);
         txt.setColor(PAL.btnTextHover);
       });
       hitArea.on('pointerout', () => {
-        drawBtn(PAL.btnBg, 0.65, PAL.btnStroke);
+        drawBtn(PAL.btnBg, 0.94, PAL.btnStroke);
         txt.setColor(PAL.btnText);
       });
       hitArea.on('pointerdown', () => activateBtn(action));
@@ -257,17 +269,16 @@ export default class MainMenuScene extends Phaser.Scene {
 
     const highlightBtn = (idx: number) => {
       menuButtons.forEach((b, i) => {
-        const btnW = 240, btnH = 48, radius = 24;
         if (i === idx) {
           b.bg.clear();
-          b.bg.fillStyle(PAL.btnBgHover, 0.75);
+          b.bg.fillStyle(PAL.btnBgHover, 0.97);
           b.bg.fillRoundedRect(width / 2 - btnW / 2, (b.text.y) - btnH / 2, btnW, btnH, radius);
           b.bg.lineStyle(1.5, PAL.btnStroke, 0.8);
           b.bg.strokeRoundedRect(width / 2 - btnW / 2, (b.text.y) - btnH / 2, btnW, btnH, radius);
           b.text.setColor(PAL.btnTextHover);
         } else {
           b.bg.clear();
-          b.bg.fillStyle(PAL.btnBg, 0.65);
+          b.bg.fillStyle(PAL.btnBg, 0.94);
           b.bg.fillRoundedRect(width / 2 - btnW / 2, (b.text.y) - btnH / 2, btnW, btnH, radius);
           b.bg.lineStyle(1.5, PAL.btnStroke, 0.6);
           b.bg.strokeRoundedRect(width / 2 - btnW / 2, (b.text.y) - btnH / 2, btnW, btnH, radius);
@@ -300,6 +311,6 @@ export default class MainMenuScene extends Phaser.Scene {
     }).setOrigin(1, 1).setAlpha(0.35).setDepth(2);
 
     // ── Fade in (white, dreamy) ─────────────────────────────────────────
-    this.cameras.main.fadeIn(800, 255, 255, 255);
+    this.cameras.main.fadeIn(420, 255, 255, 255);
   }
 }

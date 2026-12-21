@@ -8,7 +8,7 @@ import {
   createWoodPanel, createOverlay, addCornerRivets, addPanelHeader,
   addPanelFooter, makeInteractive, UI, TEXT,
 } from '../ui/UIFactory';
-import { saveFromScene, deleteSave } from '../systems/SaveSystem';
+import { saveFromScene, deleteSave, resetVoyage } from '../systems/SaveSystem';
 import MobileInput from '../systems/MobileInput';
 
 const PANEL_W = 320;
@@ -212,10 +212,7 @@ export default class PauseMenuScene extends Phaser.Scene {
 
       case 'new_game':
         deleteSave();
-        this.registry.remove('party');
-        this.registry.remove('inventory');
-        this.registry.remove('_pendingSave');
-        this.registry.set('starterPicked', false);
+        resetVoyage(this.registry);
         this.scene.stop(this.callingScene);
         this.scene.start('MainMenu');
         break;

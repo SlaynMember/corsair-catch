@@ -1,3 +1,5 @@
+import { playSfx, warmAudio } from '../systems/Audio';
+import { queueBattle } from '../systems/GameAssets';
 import { FishInstance, FISH_SPECIES } from '../data/fish-db';
 import { MOVES, Move } from '../data/move-db';
 import { getTypeEffectiveness, getEffectivenessLabel } from '../data/type-chart';
@@ -13,7 +15,7 @@ import { ITEMS, ItemDefinition } from '../data/item-db';
 import { addBattleXP, checkEvolution, xpToNextLevel } from '../systems/XPSystem';
 import { evolveFish } from '../systems/EvolutionSystem';
 import MobileInput from '../systems/MobileInput';
-import { createWoodPanel, createOverlay, addCornerRivets, addPanelHeader, addPanelFooter, createActionButton, UI, TEXT } from '../ui/UIFactory';
+import { createWoodPanel, createOverlay, addCornerRivets, addPanelHeader, addPanelFooter, createActionButton, makeInteractive, UI, TEXT } from '../ui/UIFactory';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface BattleInit {
@@ -147,7 +149,8 @@ export default class BattleScene extends Phaser.Scene {
   private pendingItemId?: string;
 
   // ── Mobile input ──────────────────────────────────────────────────────
-  private mobileInput?: MobileInput;
+  private playerCard?: Phaser.GameObjects.Container;
+  private enemyCard?: Phaser.GameObjects.Container;
 
   constructor() {
     super({ key: 'Battle' });
@@ -170,6 +173,7 @@ export default class BattleScene extends Phaser.Scene {
     this.evilPirateSprite = undefined;
     this.evilPirateFrame  = 0;
     this.evilPirateTimer  = 0;
+    this.cursorIndicator = undefined;
     this.catchButton    = undefined;
     this.catchGlowTween = undefined;
     this.moveButtons    = [];
@@ -191,6 +195,10 @@ export default class BattleScene extends Phaser.Scene {
     this.enemyPartyIndicator = undefined;
   }
 
+  preload() {
+    queueBattle(this, this.enemyParty, this.enemySpriteKey);
+  }
+
   create() {
     this.ready = false;
     const party      = this.registry.get('party') as FishInstance[] | undefined;
@@ -200,7 +208,8 @@ export default class BattleScene extends Phaser.Scene {
       this.scene.resume(this.returnScene);
       return;
     }
-    const playerFish = { ...party[0] };
+    this.activeFishIndex = Math.max(0, party.findIndex(f => f.currentHp > 0));
+    const playerFish = { ...party[this.activeFishIndex] };
     const enemyFish  = { ...this.enemyParty[0] };
 
     // Build move PP map
@@ -223,13 +232,7 @@ export default class BattleScene extends Phaser.Scene {
     this.buildUI();
     this.updateHpBars();
 
-    // ── Battle BGM — pause overworld, play battle music ─────────────────
-    this.sound.get('bgm-main')?.pause();
-    if (this.sound.get('bgm-battle')) {
-      this.sound.get('bgm-battle')!.play({ loop: true, volume: 0.4 });
-    } else if (this.cache.audio.exists('bgm-battle')) {
-      this.sound.play('bgm-battle', { loop: true, volume: 0.4 });
-    }
+    warmAudio(this, [...party, ...this.enemyParty]);
 
     // ── Keyboard input ───────────────────────────────────────────────────
     this.cursors = this.input.keyboard!.createCursorKeys();
@@ -248,17 +251,13 @@ export default class BattleScene extends Phaser.Scene {
     this.menuCursor = 0;
     this.updateMenuCursor();
 
-    // ── Mobile input ───────────────────────────────────────────────────
-    if (MobileInput.IS_MOBILE) {
-      this.mobileInput = new MobileInput(this);
-      this.mobileInput.showContextButtons('battle');
-    }
+    // The four move buttons and the action row are direct touch targets.
+    // A floating joystick or ACT button here would overlap them.
     this.events.once('shutdown', () => {
       this.ready = false;
       this.tweens.killAll();
       this.time.removeAllEvents();
-      this.mobileInput?.destroy();
-      this.mobileInput = undefined;
+      this.playerCard = this.enemyCard = undefined;
     });
 
     const eName = this.fishDisplayName(enemyFish);
@@ -406,7 +405,11 @@ export default class BattleScene extends Phaser.Scene {
     const cx = isEnemy ? 200 : 1060;
     const cy = isEnemy ? 150 :  415;
 
+    if (isEnemy) this.enemyCard?.destroy();
+    else this.playerCard?.destroy();
     const card = this.add.container(cx, cy).setDepth(8);
+    if (isEnemy) this.enemyCard = card;
+    else this.playerCard = card;
 
     const fish    = isEnemy ? this.state.enemyFish : this.state.playerFish;
     const species = FISH_SPECIES.find(s => s.id === fish.speciesId);
@@ -540,7 +543,10 @@ export default class BattleScene extends Phaser.Scene {
 
   // ─── Move buttons ─────────────────────────────────────────────────────────
   private buildMoveButtons() {
-    const moves = this.state.playerFish.moves.slice(0, 4);
+    this.cursorIndicator?.destroy();
+    this.catchGlowTween?.stop();
+    this.catchButton?.destroy();
+    const moves = this.state.playerFish.moves.filter(id => MOVES[id]).slice(0, 4);
     const positions = [
       { x: 770,  y: 590 },
       { x: 1050, y: 590 },
@@ -562,14 +568,7 @@ export default class BattleScene extends Phaser.Scene {
       // Main button background
       const bg  = this.add.rectangle(0, 0, 252, 52, tColor);
       bg.setStrokeStyle(3, 0x2c1011);
-      if (MobileInput.IS_MOBILE) {
-        bg.setInteractive(
-          new Phaser.Geom.Rectangle(-136, -36, 272, 72),
-          Phaser.Geom.Rectangle.Contains
-        );
-      } else {
-        bg.setInteractive({ useHandCursor: true });
-      }
+      makeInteractive(bg, { mobilePad: 0, hitW: 272, hitH: 68 });
 
       // Inner highlight (top edge lighter)
       const highlight = this.add.rectangle(0, -18, 244, 8, 0xffffff, 0.12);
@@ -624,7 +623,7 @@ export default class BattleScene extends Phaser.Scene {
       });
       bg.on('pointerdown',  () => {
         if (this.phase === 'player_pick') {
-          this.sound.play('sfx-ui-click', { volume: 0.2 });
+          playSfx(this, 'sfx-ui-click', { volume: 0.2 });
           this.playerMove(moveId, i);
         }
       });
@@ -673,14 +672,7 @@ export default class BattleScene extends Phaser.Scene {
     // Inner fill — ocean blue to distinguish from brown TEAM/ITEMS
     const bg = this.add.rectangle(0, 0, 114, 36, 0x1850a0);
     bg.setStrokeStyle(2, 0x8b6b4d);
-    if (MobileInput.IS_MOBILE) {
-      bg.setInteractive(
-        new Phaser.Geom.Rectangle(-67, -28, 134, 56),
-        Phaser.Geom.Rectangle.Contains
-      );
-    } else {
-      bg.setInteractive({ useHandCursor: true });
-    }
+    makeInteractive(bg, { mobilePad: 0, hitW: 134, hitH: 76 });
 
     // Highlight bar
     const highlight = this.add.rectangle(0, -12, 106, 6, 0xffffff, 0.08);
@@ -703,6 +695,7 @@ export default class BattleScene extends Phaser.Scene {
       strokeThickness: 3,
     }).setOrigin(1, 0.5);
 
+    if (MobileInput.IS_MOBILE) keyTxt.setVisible(false);
     btn.add([glow, outerFrame, bg, highlight, txt, keyTxt]);
 
     this.catchButton = btn;
@@ -733,9 +726,11 @@ export default class BattleScene extends Phaser.Scene {
   // ─── Action buttons (Team / Items) ──────────────────────────────────────
   private buildActionButton(x: number, y: number, label: string, key: string, onClick: () => void) {
     const { bg } = createActionButton(this, x, y, 114, 36, label, {
-      depth: 10, keyHint: key,
+      depth: 10, keyHint: MobileInput.IS_MOBILE ? undefined : key,
     });
-    bg.on('pointerdown', () => { if (this.phase === 'player_pick') onClick(); });
+    bg.on('pointerdown', () => {
+      if (this.phase === 'player_pick' && !this.itemPanelOpen && !this.itemTargetOpen && !this.teamSwapOpen) onClick();
+    });
   }
 
   private onTeamButton() {
@@ -775,10 +770,16 @@ export default class BattleScene extends Phaser.Scene {
     const ph = 80 + choices.length * rowH + 50;
 
     const container = this.add.container(640, 360).setDepth(50);
-    const ov = createOverlay(this, 0.5);
+    const ov = createOverlay(this, 0.5).setInteractive();
+    ov.on('pointerdown', () => {
+      if (this.teamSwapOpen) {
+        this.closeTeamSwapPanel();
+        this.setButtonsEnabled(true);
+      } else this.closeItemPanel();
+    });
     const { container: panel } = createWoodPanel(this, 0, 0, pw, ph);
     addPanelHeader(this, panel, pw, ph, 'SWAP FISH', { fontSize: '22px' });
-    addPanelFooter(this, panel, pw, ph, MobileInput.IS_MOBILE ? 'TAP to pick' : '[SPACE] pick  [ESC] cancel');
+    addPanelFooter(this, panel, pw, ph, MobileInput.IS_MOBILE ? 'Tap a row to pick or outside to cancel' : '[SPACE] pick  [ESC] cancel');
     addCornerRivets(this, panel, pw, ph);
     container.add([ov, panel]);
 
@@ -884,6 +885,7 @@ export default class BattleScene extends Phaser.Scene {
     this.activeFishIndex = newIdx;
     const newFish = { ...party[newIdx] };
     this.state.playerFish = newFish;
+    this.buildHpCard(false);
     this.state.playerStatus = 'none';
 
     // Rebuild move PP for new fish
@@ -907,6 +909,8 @@ export default class BattleScene extends Phaser.Scene {
 
     // Close swap panel
     this.closeTeamSwapPanel();
+    this.phase = 'animating';
+    this.setButtonsEnabled(false);
 
     const name = this.fishDisplayName(newFish);
     this.qLog(`Go, ${name}!`);
@@ -950,10 +954,16 @@ export default class BattleScene extends Phaser.Scene {
     const ph = 80 + choices.length * rowH + 50;
 
     const container = this.add.container(640, 360).setDepth(50);
-    const ov = createOverlay(this, 0.5);
+    const ov = createOverlay(this, 0.5).setInteractive();
+    ov.on('pointerdown', () => {
+      if (this.teamSwapOpen) {
+        this.closeTeamSwapPanel();
+        this.setButtonsEnabled(true);
+      } else this.closeItemPanel();
+    });
     const { container: panel } = createWoodPanel(this, 0, 0, pw, ph);
     addPanelHeader(this, panel, pw, ph, 'USE ITEM', { fontSize: '22px' });
-    addPanelFooter(this, panel, pw, ph, MobileInput.IS_MOBILE ? 'TAP to pick' : '[SPACE] pick  [ESC] cancel');
+    addPanelFooter(this, panel, pw, ph, MobileInput.IS_MOBILE ? 'Tap a row to pick or outside to cancel' : '[SPACE] pick  [ESC] cancel');
     addCornerRivets(this, panel, pw, ph);
     container.add([ov, panel]);
 
@@ -1062,10 +1072,16 @@ export default class BattleScene extends Phaser.Scene {
     const ph = 80 + choices.length * rowH + 50;
 
     const container = this.add.container(640, 360).setDepth(50);
-    const ov = createOverlay(this, 0.5);
+    const ov = createOverlay(this, 0.5).setInteractive();
+    ov.on('pointerdown', () => {
+      if (this.teamSwapOpen) {
+        this.closeTeamSwapPanel();
+        this.setButtonsEnabled(true);
+      } else this.closeItemPanel();
+    });
     const { container: panel } = createWoodPanel(this, 0, 0, pw, ph);
     addPanelHeader(this, panel, pw, ph, 'PICK TARGET', { fontSize: '22px' });
-    addPanelFooter(this, panel, pw, ph, MobileInput.IS_MOBILE ? 'TAP to pick' : '[SPACE] pick  [ESC] cancel');
+    addPanelFooter(this, panel, pw, ph, MobileInput.IS_MOBILE ? 'Tap a row to pick or outside to cancel' : '[SPACE] pick  [ESC] cancel');
     addCornerRivets(this, panel, pw, ph);
     container.add([ov, panel]);
 
@@ -1281,7 +1297,7 @@ export default class BattleScene extends Phaser.Scene {
     const downJust  = Phaser.Input.Keyboard.JustDown(this.cursors.down!)  || Phaser.Input.Keyboard.JustDown(this.wasdKeys.S);
     const leftJust  = Phaser.Input.Keyboard.JustDown(this.cursors.left!)  || Phaser.Input.Keyboard.JustDown(this.wasdKeys.A);
     const rightJust = Phaser.Input.Keyboard.JustDown(this.cursors.right!) || Phaser.Input.Keyboard.JustDown(this.wasdKeys.D);
-    const confirm   = Phaser.Input.Keyboard.JustDown(this.cursors.space!) || Phaser.Input.Keyboard.JustDown(this.confirmKey) || (this.mobileInput?.isActionJustDown() ?? false);
+    const confirm   = Phaser.Input.Keyboard.JustDown(this.cursors.space!) || Phaser.Input.Keyboard.JustDown(this.confirmKey);
 
     // Layout: 0=top-left, 1=top-right, 2=bottom-left, 3=bottom-right
     // Left/Right move between columns; Up/Down move between rows
@@ -1503,7 +1519,7 @@ export default class BattleScene extends Phaser.Scene {
   // CATCH MECHANIC
   // ═══════════════════════════════════════════════════════════════════════════
   private attemptCatch() {
-    if (!this.isWildFish || !this.fishSpriteData) return;
+    if (this.phase !== 'player_pick' || !this.isWildFish || !this.fishSpriteData) return;
     this.phase = 'animating';
     this.setButtonsEnabled(false);
 
@@ -1556,6 +1572,7 @@ export default class BattleScene extends Phaser.Scene {
       };
       party.push(caughtFish);
       this.registry.set('party', party);
+      this.registry.inc('fishCaughtTotal', 1);
       this.qLog(`${this.fishSpriteData.name} joined your crew! (${party.length}/6)`);
     } else {
       this.qLog('Your party is full! It swam away...');
@@ -1570,6 +1587,7 @@ export default class BattleScene extends Phaser.Scene {
   // COMBAT LOGIC
   // ═══════════════════════════════════════════════════════════════════════════
   private playerMove(moveId: string, btnIdx: number) {
+    if (this.phase !== 'player_pick') return;
     if (this.state.movePP[moveId] <= 0) {
       this.setLog('No PP left for that move!');
       return;
@@ -1608,7 +1626,7 @@ export default class BattleScene extends Phaser.Scene {
     this.drainQueue(() => {
       this.updateHpBars();
       this.flashHit(this.enemyShape);
-      if (!missed) this.sound.play(this.getAttackSfx(move), { volume: 0.35 });
+      if (!missed) playSfx(this, this.getAttackSfx(move), { volume: 0.35 });
       if (this.state.enemyFish.currentHp <= 0) {
         this.time.delayedCall(500, () => this.enemyFainted());
       } else {
@@ -1670,7 +1688,7 @@ export default class BattleScene extends Phaser.Scene {
       }
       this.updateHpBars();
       this.flashHit(this.playerShape);
-      if (!missed) this.sound.play(this.getAttackSfx(move), { volume: 0.35 });
+      if (!missed) playSfx(this, this.getAttackSfx(move), { volume: 0.35 });
       if (player.currentHp <= 0) {
         this.time.delayedCall(500, () => this.playerFainted());
       } else {
@@ -1713,7 +1731,7 @@ export default class BattleScene extends Phaser.Scene {
     } else {
       this.enemyShape.setVisible(false);
     }
-    this.sound.play('sfx-faint', { volume: 0.35 });
+    playSfx(this, 'sfx-faint', { volume: 0.35 });
 
     // Award real XP via XPSystem
     const result = addBattleXP(player, enemy.level, FISH_SPECIES);
@@ -1722,7 +1740,7 @@ export default class BattleScene extends Phaser.Scene {
     this.qLog(`${this.fishDisplayName(player)} gained ${result.xp} XP!`);
 
     if (result.leveledUp) {
-      this.sound.play('sfx-levelup', { volume: 0.4 });
+      playSfx(this, 'sfx-levelup', { volume: 0.4 });
       for (let i = 0; i < result.levelsGained; i++) {
         this.qLog(`${this.fishDisplayName(player)} grew to level ${player.level - result.levelsGained + i + 1}!`);
       }
@@ -1764,6 +1782,7 @@ export default class BattleScene extends Phaser.Scene {
     this.enemyPartyIndex = index;
     const nextFish = { ...this.enemyParty[index] };
     this.state.enemyFish = nextFish;
+    this.buildHpCard(true);
     this.state.enemyStatus = 'none';
 
     // Reset enemy status badge
@@ -1793,7 +1812,7 @@ export default class BattleScene extends Phaser.Scene {
         ease: 'Back.easeOut',
         onComplete: () => {
           this.updateHpBars();
-          this.phase = 'player_pick';
+          this.nextPlayerTurn();
         },
       });
     });
@@ -1885,7 +1904,7 @@ export default class BattleScene extends Phaser.Scene {
   private playerFainted() {
     this.phase = 'result';
     this.playerShape.setVisible(false);
-    this.sound.play('sfx-faint', { volume: 0.35 });
+    playSfx(this, 'sfx-faint', { volume: 0.35 });
     this.qLog(`${this.fishDisplayName(this.state.playerFish)} fainted!`);
 
     // Persist current fish's 0 HP back to party
@@ -1934,6 +1953,7 @@ export default class BattleScene extends Phaser.Scene {
     }
 
     this.state.playerFish = newFish;
+    this.buildHpCard(false);
     this.state.playerStatus = 'none';
 
     // Rebuild player sprite

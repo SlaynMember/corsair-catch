@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import MobileInput from './systems/MobileInput';
 import PreloadScene from './scenes/PreloadScene';
 import BootScene from './scenes/BootScene';
 import MainMenuScene from './scenes/MainMenuScene';
@@ -13,6 +14,8 @@ const config: Phaser.Types.Core.GameConfig = {
   type: Phaser.AUTO,
   parent: 'game-shell',
   width: 1280,
+  // Phaser 3.90 tries to preventDefault even on non-cancelable touchcancel.
+  input: { activePointers: MobileInput.IS_MOBILE ? 4 : 1, touch: MobileInput.IS_MOBILE ? { capture: false } : undefined },
   height: 720,
   physics: {
     default: 'arcade',
@@ -36,10 +39,31 @@ const config: Phaser.Types.Core.GameConfig = {
 
 const game = new Phaser.Game(config);
 
-// Attempt to lock orientation to landscape on mobile
-try {
-  (screen.orientation as any).lock('landscape').catch(() => {});
-} catch (_) {}
+// Locking can be rejected outside fullscreen. Pause timed actions under the prompt.
+if (MobileInput.IS_MOBILE) {
+  const portrait = window.matchMedia('(orientation: portrait)');
+  const syncOrientation = () => {
+    document.getElementById('rotate-prompt')?.classList.toggle('active', portrait.matches);
+    if (game.input) game.input.enabled = !portrait.matches;
+    if (portrait.matches) game.pause();
+    else {
+      game.resume();
+      if (game.isBooted) game.scale.refresh();
+    }
+  };
+  syncOrientation();
+  // Suppress compatibility mouse clicks after Phaser has handled the touch.
+  const suppressClick = (e: TouchEvent) => {
+    if (e.target === game.canvas && e.cancelable) e.preventDefault();
+  };
+  window.addEventListener('touchend', suppressClick, { passive: false });
+  game.events.once('destroy', () => window.removeEventListener('touchend', suppressClick));
+  portrait.addEventListener('change', syncOrientation);
+  try {
+    (screen.orientation as any)?.lock?.('landscape').catch(() => {});
+  } catch { /* rotation prompt stays available */ }
+  game.events.once('destroy', () => portrait.removeEventListener('change', syncOrientation));
+}
 
 // Expose for Playwright / devtools
 (window as any).game = game;

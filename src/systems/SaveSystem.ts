@@ -9,6 +9,9 @@ export interface SaveData {
   collectedItems: string[];    // IDs of ground items already picked up
   hasRod: boolean;             // player has a fishing rod
   starterChosen: boolean;
+  selectedShip?: number; // sprite index, zero is the starter dory
+  fishCaughtTotal?: number;
+  stormReef?: { landedCatch: boolean; badge: boolean };
   playtime: number;          // seconds
   savedAt: number;           // Date.now() timestamp
 }
@@ -62,6 +65,15 @@ export function deleteSave(): void {
   }
 }
 
+// Clear only run state. Preferences and already loaded maps belong to the game.
+export function resetVoyage(registry: Phaser.Data.DataManager) {
+  for (const key of ['party', 'inventory', '_pendingSave', 'collectedItems', 'hasRod',
+    'tutorialComplete', 'selectedShip', 'fishCaughtTotal', 'stormReef', 'playtime']) {
+    registry.remove(key);
+  }
+  registry.set('starterPicked', false);
+}
+
 // ── Phaser scene helper: gather state + save ───────────────────────────────────
 
 /** Collect current game state from a BeachScene and save it */
@@ -79,6 +91,9 @@ export function saveFromScene(scene: Phaser.Scene, player: { x: number; y: numbe
     collectedItems,
     hasRod,
     starterChosen,
+    selectedShip: scene.registry.get('selectedShip') ?? 0,
+    fishCaughtTotal: scene.registry.get('fishCaughtTotal') ?? 0,
+    stormReef: scene.registry.get('stormReef'),
     playtime,
     savedAt: Date.now(),
   };

@@ -233,7 +233,9 @@ export function makeInteractive(
     const bw = opts?.hitW ?? obj.width;
     const bh = opts?.hitH ?? obj.height;
     obj.setInteractive(
-      new Phaser.Geom.Rectangle(-p, -p, bw + p * 2, bh + p * 2),
+      new Phaser.Geom.Rectangle(
+        (obj.width - bw) / 2 - p, (obj.height - bh) / 2 - p, bw + p * 2, bh + p * 2,
+      ),
       Phaser.Geom.Rectangle.Contains,
     );
   } else {
@@ -264,7 +266,7 @@ export function createHudButton(
   const bg    = scene.add.rectangle(0, 0, size - 4, size - 4, UI.PARCHMENT);
   container.add([outer, inner, bg]);
 
-  makeInteractive(bg, { hitW: size, hitH: size, mobilePad: opts?.mobilePad ?? 10, onClick: opts?.onClick });
+  makeInteractive(bg, { hitW: size, hitH: size, mobilePad: opts?.mobilePad ?? 6, onClick: opts?.onClick });
 
   return { container, bg };
 }
@@ -300,7 +302,7 @@ export function createActionButton(
   const bg = scene.add.rectangle(0, 0, w, h, opts?.bgColor ?? 0x3d1a10);
   const strokeColor = opts?.strokeColor ?? UI.WOOD_MED;
   bg.setStrokeStyle(2, strokeColor);
-  bg.setInteractive({ useHandCursor: true });
+  makeInteractive(bg, { hitH: Math.max(46, h) });
 
   const highlight = scene.add.rectangle(0, -(h / 2 - 3), w - 8, 6, 0xffffff, 0.08);
 
