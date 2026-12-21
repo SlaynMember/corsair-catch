@@ -153,7 +153,12 @@ test('an injured practice save can lose and retry without a whiteout or duplicat
   });
   const {press,state,ready,check}=await lesson(page,false);
   await press('Enter',640,346);await ready('Beach');await page.waitForTimeout(450);
-  await press('Space');await ready('Battle');await press('Space');await ready('Beach');
+  const activeMusic=()=>page.evaluate(()=>(window as any).game.sound.sounds
+    .filter((s:any)=>s.isPlaying && s.key.startsWith('bgm-')).map((s:any)=>s.key));
+  await press('Space');await ready('Battle');
+  await expect.poll(activeMusic,{timeout:10000}).toEqual(['bgm-battle']);
+  await press('Space');await ready('Beach');
+  await expect.poll(activeMusic).toEqual(['bgm-main']);
   await page.waitForTimeout(500);
   expect(await state()).toMatchObject({lesson:'practice',party:['Tidecrawler'],count:0,uid:'fragile',hp:1,modal:false});
   await press('Space');await ready('Battle');
@@ -161,7 +166,9 @@ test('an injured practice save can lose and retry without a whiteout or duplicat
     const {enemyFish,playerFish}=(window as any).game.scene.getScene('Battle').state;
     return [enemyFish.currentHp,playerFish.currentHp];
   })).toEqual([9,62]);
+  await expect.poll(activeMusic).toEqual(['bgm-battle']);
   await press('Escape');await ready('Beach');
+  await expect.poll(activeMusic).toEqual(['bgm-main']);
   expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('corsair-catch-save')!).inventory)).toEqual({bait:1});
   check();
 });

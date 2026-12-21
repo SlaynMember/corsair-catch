@@ -7,6 +7,7 @@
  * Volume mute state persists via Phaser registry key 'muted'.
  */
 
+import { toggleMute } from './Audio';
 import MobileInput from './MobileInput';
 import { createHudButton, UI, TEXT } from '../ui/UIFactory';
 
@@ -116,15 +117,13 @@ export default class HUDManager {
   }
 
   private toggleMute() {
-    const scene = this.scene;
-    scene.sound.mute = !scene.sound.mute;
-    scene.registry.set('muted', scene.sound.mute);
+    const muted = toggleMute(this.scene);
     if (!this.volBtn) return;
     const wave1 = this.volBtn.getData('wave1') as Phaser.GameObjects.Graphics;
     const wave2 = this.volBtn.getData('wave2') as Phaser.GameObjects.Graphics;
     const hint = this.volBtn.getData('volHint') as Phaser.GameObjects.Text;
-    wave1?.setVisible(!scene.sound.mute);
-    wave2?.setVisible(!scene.sound.mute);
-    hint?.setText(scene.sound.mute ? 'MUTE' : 'VOL');
+    wave1?.setVisible(!muted);
+    wave2?.setVisible(!muted);
+    hint?.setText(muted ? 'MUTE' : 'VOL');
   }
 }

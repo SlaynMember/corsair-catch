@@ -90,6 +90,7 @@ export default class BattleScene extends Phaser.Scene {
   private phase: BattlePhase = 'player_pick';
   private isBoss = false;
   private sparring = false;
+  private closeScore?: () => void;
 
   // UI refs
   private logText!:       Phaser.GameObjects.Text;
@@ -246,7 +247,7 @@ export default class BattleScene extends Phaser.Scene {
     this.buildUI();
     this.updateHpBars();
 
-    warmAudio(this, [...party, ...this.enemyParty]);
+    this.closeScore = warmAudio(this, [...party, ...this.enemyParty]);
 
     // ── Keyboard input ───────────────────────────────────────────────────
     this.cursors = this.input.keyboard!.createCursorKeys();
@@ -2096,9 +2097,8 @@ export default class BattleScene extends Phaser.Scene {
     }
     this.registry.set('party', party);
 
-    // Stop battle BGM, resume overworld BGM
-    this.sound.get('bgm-battle')?.stop();
-    this.sound.get('bgm-main')?.resume();
+    // Ordinary battles switch at the start of the fade, before shutdown.
+    this.closeScore?.();
 
     this.cameras.main.fadeOut(450, 0, 0, 0);
     this.cameras.main.once('camerafadeoutcomplete', () => {

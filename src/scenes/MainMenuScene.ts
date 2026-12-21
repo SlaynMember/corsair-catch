@@ -1,3 +1,4 @@
+import { restoreMute, warmTitleMusic } from '../systems/Audio';
 import { restoreVoyage } from '../systems/SaveSystem';
 import { queueBeach } from '../systems/GameAssets';
 import { hasSave, loadGame, deleteSave, resetVoyage } from '../systems/SaveSystem';
@@ -10,6 +11,7 @@ export default class MainMenuScene extends Phaser.Scene {
   create() {
     const { width, height } = this.cameras.main;
     const saveExists = hasSave();
+    restoreMute(this);
 
     // ── Dreamy palette ──────────────────────────────────────────────────
     // Warm ivory/cream title over teal ocean — ethereal watercolor sunrise
@@ -43,6 +45,7 @@ export default class MainMenuScene extends Phaser.Scene {
     // Warm only the home scene while the title animates. Early input is
     // accepted exactly once, even if the first map is still in flight.
     let homeReady = false;
+    let transitioning = false;
     let enterWhenReady: (() => void) | undefined;
     const progress = this.add.text(width / 2, height * .78, '', {
       fontFamily: 'PokemonDP', fontSize: '30px', color: '#fff8e0', stroke: '#180b19', strokeThickness: 4,
@@ -55,6 +58,10 @@ export default class MainMenuScene extends Phaser.Scene {
       this.load.off('progress', loading);
       homeReady = true;
       enterWhenReady?.();
+      // Music for an idle title must never hold up the beach or fast starts.
+      this.time.delayedCall(1000, () => {
+        if (!transitioning) warmTitleMusic(this);
+      });
     });
     queueBeach(this, 1, loadGame()?.party);
     this.load.start();
@@ -144,7 +151,6 @@ export default class MainMenuScene extends Phaser.Scene {
     const continueY = height * 0.48;
     const newGameY  = saveExists ? height * 0.63 : height * 0.52;
 
-    let transitioning = false;
     const menuButtons: { bg: Phaser.GameObjects.Graphics; text: Phaser.GameObjects.Text; hitArea: Phaser.GameObjects.Rectangle; action: string }[] = [];
 
     const activateBtn = (action: string) => {
