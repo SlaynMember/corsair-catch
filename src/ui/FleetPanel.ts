@@ -1,3 +1,4 @@
+import { shipTexture } from '../systems/GameAssets';
 import { SHIPS } from '../data/ship-db';
 import MobileInput from '../systems/MobileInput';
 import { makeInteractive } from './UIFactory';
@@ -80,7 +81,7 @@ export function drawFleet(scene:Phaser.Scene, panel:Phaser.GameObjects.Container
     rect(x,255,263,36,focus?gold:0x1d4153);
     const status=current?'Equipped':locked?'Locked':'Available';
     text(x,255,focus?`◆   ${status}`:status,26,focus?'#222136':current?teal:'#bfced7',243);
-    const key=`ship-${String(ship.spriteIndex).padStart(2,'0')}`;
+    const key=shipTexture(scene,ship.spriteIndex);
     if (scene.textures.exists(key)) {
       const hull=scene.add.image(x,344,key);
       hull.setScale(140/Math.max(hull.width,hull.height)).setAlpha(locked ? .69 : 1);

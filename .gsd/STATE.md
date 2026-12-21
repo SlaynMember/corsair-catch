@@ -2,6 +2,8 @@
 
 ## Shore prompts and fleet selection
 
+- [Latest combined draft](https://6b28bfc9a846e6343446e54b--corsair-catch-demo.netlify.app/) includes a follow-up to keep the new role label clear of burn and paralysis. The battle test measures space for the badge even if no effect lands, including after swapping crew.
+- A slow background preview and the sailing loader could both insert the same ship into the texture cache. Reuse loaded hulls, use a different key for a gameplay request still in flight, and retry any missing previews on return. `e2e/fleet-loading.spec.ts` holds the first preview across Set Sail and then checks the boat, docking and reopening the fleet.
 - [Shore and fleet draft](https://6b28bc624735e7f7c146e212--corsair-catch-demo.netlify.app/) on `codex/shore-and-fleet` follows `dc38258`. The chart and crew drafts remain separate for review.
 - Home Beach, West Cove and East Pier now resolve the visible prompt and the action from the same target and range. Prompts sit six screen pixels from the art in the 1280×720 game view. The label can move underneath to avoid clipping or hiding the captain. The mobile HUD separates Log from Volume.
 - The fleet has five pages of four ships. Page controls change the preview, Back cancels, and only Set Sail equips an unlocked ship. On keyboard use A/D or left/right to select, W/S or up/down to page, Space to confirm and Escape to go back.

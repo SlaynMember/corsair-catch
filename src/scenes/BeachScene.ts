@@ -442,8 +442,7 @@ export default class BeachScene extends Phaser.Scene {
       this.mobileInput = undefined;
     });
 
-    if (!this.textures.exists('ship-19')) {
-      queueShips(this.load);
+    if (queueShips(this)) {
       const shipLoaded = (key: string) => {
         if (key.startsWith('ship-') && this.shipOpen) this.refreshShipCards();
       };

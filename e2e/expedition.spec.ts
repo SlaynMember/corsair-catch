@@ -6,6 +6,17 @@ test.setTimeout(215000);
 test.use({viewport:{width:844,height:390},isMobile:true,hasTouch:true,deviceScaleFactor:2});
 const saved=(page:Page)=>page.evaluate(()=>JSON.parse(localStorage.getItem('corsair-catch-save') || '{}'));
 
+// Check the reserved status area even on a roll that doesn't inflict burn or paralysis.
+async function checkRoleSpace(page:Page) {
+  const bounds=await page.evaluate(()=>{
+    const s=(window as any).game.scene.getScene('Battle');
+    const role=s.playerCard.getByName('battle-role').getBounds();
+    const badge=s.playerStatusBadge.getBounds(), hp=s.playerHpText.getBounds(), bar=s.playerHpFill.getBounds();
+    return [badge.top-role.bottom,hp.left-role.right,badge.left-bar.right];
+  });
+  expect(Math.min(...bounds)).toBeGreaterThanOrEqual(4);
+}
+
 async function play(page:Page, touch:boolean) {
   const {ready,tap,drag,end,check,shot:saveShot}=await voyage(page);
   const shot=(name:string)=>saveShot(`${touch?'touch':'desktop'}-${name}`);
@@ -76,6 +87,7 @@ async function play(page:Page, touch:boolean) {
     await action(); await mode('challenge'); await shot('rival');
     await press('Space',798,303); await ready('Battle');
     await page.waitForTimeout(550); await shot('matchup');
+    await checkRoleSpace(page);
     const actual=await page.evaluate(()=>(window as any).game.scene.getScene('Battle').moveButtons[0].getAt(5).text);
     expect(actual).toContain('Water ×2');
     for(let turn=0;turn<22;turn++) {
@@ -177,7 +189,7 @@ test('saved Skull Island crew, glint portrait, bond shield, live swap and a seco
       move:s.moveButtons[0].getAt(5).text,wards:[...s.wards]};
   });
   let swapped=false;
-  await page.waitForTimeout(550); await shot('skull');
+  await page.waitForTimeout(550); await checkRoleSpace(page); await shot('skull');
   for (let i=0;i<20;i++) {
     await turn();
     const b=await state();
@@ -197,7 +209,7 @@ test('saved Skull Island crew, glint portrait, bond shield, live swap and a seco
     } else {
       if (swapped) {
         expect(b.uid).toBe('b'); expect(b.move).toContain('Water ×2');
-        await shot('swapped');
+        await checkRoleSpace(page); await shot('swapped');
       }
       await press('Space',770,590);
     }

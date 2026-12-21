@@ -1,3 +1,4 @@
+import { queueShip, shipTexture } from '../systems/GameAssets';
 import { chart, journal, SHOAL } from '../systems/Expedition';
 import { watchPosition } from '../systems/SaveSystem';
 import { makeInteractive } from '../ui/UIFactory';
@@ -219,8 +220,7 @@ export default class SailingScene extends Phaser.Scene {
   // ═══════════════════════════════════════════════════════════════════════════
   preload() {
     const choice = this.registry.get('selectedShip');
-    const index = String(SHIPS.find(s => s.spriteIndex === choice)?.spriteIndex ?? 0).padStart(2, '0');
-    this.load.image(`ship-${index}`, `/sprites/ships/ship-${index}.png`);
+    queueShip(this, SHIPS.find(s => s.spriteIndex === choice)?.spriteIndex ?? 0);
   }
 
   private islands: IslandDef[] = ISLANDS;
@@ -266,8 +266,7 @@ export default class SailingScene extends Phaser.Scene {
     }
 
     // ── Ship sprite ───────────────────────────────────────────────────────
-    const sprIdx = String(this.shipData.spriteIndex).padStart(2, '0');
-    const texKey = `ship-${sprIdx}`;
+    const texKey = shipTexture(this, this.shipData.spriteIndex);
     const reef = this.islands.find(isl => isl.name === REEF);
     const resume = this.registry.get('_resumePoint');
     this.registry.remove('_resumePoint');

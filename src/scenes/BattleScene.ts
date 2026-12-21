@@ -19,6 +19,10 @@ import { evolveFish } from '../systems/EvolutionSystem';
 import MobileInput from '../systems/MobileInput';
 import { createWoodPanel, createOverlay, addCornerRivets, addPanelHeader, addPanelFooter, createActionButton, makeInteractive, UI, TEXT } from '../ui/UIFactory';
 
+// The player's HP row reserves its right edge for a status badge, below the role.
+const PLAYER_HP_BAR = 234;
+const ENEMY_HP_BAR = 250;
+
 // Shore and reef catches use texture keys, while older crews and bosses can
 // have numeric species. Preserve the original neutral base stats for sprites.
 function battleSpecies(fish: FishInstance) {
@@ -490,7 +494,7 @@ export default class BattleScene extends Phaser.Scene {
 
     // HP bar track + fill - wider
     const hpBarX = hpLabelX + 36;
-    const hpBarW = 250;
+    const hpBarW = isEnemy ? ENEMY_HP_BAR : PLAYER_HP_BAR;
     const hpBarH = 16;
     const hpTrackBorder = this.add.rectangle(hpBarX + hpBarW / 2, hpBarY, hpBarW + 4, hpBarH + 4, 0x2c1011);
     const hpTrack = this.add.rectangle(hpBarX + hpBarW / 2, hpBarY, hpBarW, hpBarH, 0x555555);
@@ -507,11 +511,12 @@ export default class BattleScene extends Phaser.Scene {
     }).setOrigin(1, 0.5);
 
     // Status effect badge (hidden by default)
-    const statusBadgeX = badgeX + badgeW + 16;
-    const statusBadge = this.add.rectangle(statusBadgeX, badgeY, 52, 24, 0xcc3300);
+    const statusBadgeX = isEnemy ? badgeX + badgeW + 16 : hpBarX + hpBarW + 36;
+    const statusBadgeY = isEnemy ? badgeY : hpBarY;
+    const statusBadge = this.add.rectangle(statusBadgeX, statusBadgeY, 52, 24, 0xcc3300);
     statusBadge.setVisible(false);
     statusBadge.setStrokeStyle(2, 0x000000);
-    const statusTxt = this.add.text(statusBadgeX, badgeY, '', {
+    const statusTxt = this.add.text(statusBadgeX, statusBadgeY, '', {
       fontFamily: 'PokemonDP, monospace',
       fontSize:   '13px',
       color:      '#ffffff',
@@ -553,9 +558,9 @@ export default class BattleScene extends Phaser.Scene {
     }
     if (!isEnemy) {
       const t=train(journal(this.registry),fish);
-      card.add(this.add.text(43,1,`${ROLES[t.role]}${t.bond>=2 ? '  ✦' : ''}`,{
+      card.add(this.add.text(10,badgeY,`${ROLES[t.role]}${t.bond>=2 ? '  ✦' : ''}`,{
         fontFamily:'PokemonDP',fontSize:'22px',color:'#193843',
-      }).setOrigin(.5).setDepth(9));
+      }).setName('battle-role').setOrigin(.5).setDepth(9));
     }
 
   }
@@ -2141,9 +2146,8 @@ export default class BattleScene extends Phaser.Scene {
     const pRatio = Math.max(0, p.currentHp / p.maxHp);
     const eRatio = Math.max(0, e.currentHp / e.maxHp);
 
-    const hpBarW = 250;
-    const pW = Math.max(0, Math.floor(hpBarW * pRatio));
-    const eW = Math.max(0, Math.floor(hpBarW * eRatio));
+    const pW = Math.max(0, Math.floor(PLAYER_HP_BAR * pRatio));
+    const eW = Math.max(0, Math.floor(ENEMY_HP_BAR * eRatio));
 
     this.playerHpFill.setSize(pW, 16);
     this.playerHpFill.setFillStyle(pRatio > 0.5 ? 0x44cc44 : pRatio > 0.25 ? 0xffcc00 : 0xff4444);

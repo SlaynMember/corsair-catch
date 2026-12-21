@@ -1,5 +1,6 @@
 import { parseTMX, type TMXMapData } from './TMXLoader';
 import { EAST, HOME, WEST, waters } from './Expedition';
+import { SHIPS } from '../data/ship-db';
 import { FISH_SPECIES, type FishInstance } from '../data/fish-db';
 
 import fallback from '../data/coast-backup.json';
@@ -173,12 +174,31 @@ export function queueBattle(scene: Phaser.Scene, enemies: FishInstance[], enemyK
   }
 }
 
-export function queueShips(load: Phaser.Loader.LoaderPlugin) {
-  // Ship sprites (20 ships)
-  for (let i = 0; i < 20; i++) {
-    const idx = String(i).padStart(2, '0');
-    load.image(`ship-${idx}`, `/sprites/ships/ship-${idx}.png`);
+// The beach can still be decoding previews when the captain leaves. Reuse
+// a loaded hull, but give a late gameplay request its own key so two scene
+// loaders can never insert different textures under the same name.
+export function shipTexture(scene: Phaser.Scene, index: number) {
+  const key = `ship-${String(index).padStart(2, '0')}`;
+  return scene.textures.exists(key) ? key : `voyage-${key}`;
+}
+
+export function queueShip(scene: Phaser.Scene, index: number) {
+  const key = shipTexture(scene, index);
+  if (!scene.textures.exists(key)) {
+    scene.load.image(key, `/sprites/ships/ship-${String(index).padStart(2, '0')}.png`);
   }
+}
+
+export function queueShips(scene: Phaser.Scene) {
+  let pending = false;
+  // Checking only the last ship misses interrupted or out-of-order downloads.
+  for (const {spriteIndex} of SHIPS) {
+    if (scene.textures.exists(shipTexture(scene, spriteIndex))) continue;
+    const key = `ship-${String(spriteIndex).padStart(2, '0')}`;
+    scene.load.image(key, `/sprites/ships/${key}.png`);
+    pending = true;
+  }
+  return pending;
 }
 
 export function queuePlayer(load: Phaser.Loader.LoaderPlugin) {

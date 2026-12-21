@@ -10,7 +10,7 @@ import Phaser from 'phaser';
 import type { FishInstance } from '../data/fish-db';
 import { CREST, DREAD_CORSAIR, corsairParty, reefFish, reelPosition } from '../data/storm-reef';
 import { playSfx, warmAudio } from '../systems/Audio';
-import { queueFish, queuePlayer } from '../systems/GameAssets';
+import { queueFish, queuePlayer, queueShip, shipTexture } from '../systems/GameAssets';
 import MobileInput from '../systems/MobileInput';
 import { saveFromScene, watchPosition } from '../systems/SaveSystem';
 import { makeInteractive } from '../ui/UIFactory';
@@ -48,6 +48,7 @@ export default class StormReefScene extends Phaser.Scene {
     return [CORAL,COVE,SKULL].includes(name) ? name : REEF;
   }
 
+  private get mooredHull() { return this.port===CORAL ? 5 : this.port===COVE ? 12 : this.port===SKULL ? 17 : 3; }
   private get book() { return journal(this.registry); }
   private get rival() { return captains[this.port]; }
   private get captain() { return this.rival?.name ?? (this.port===REEF ? 'Dread Corsair' : ''); }
@@ -64,10 +65,7 @@ export default class StormReefScene extends Phaser.Scene {
     this.load.image('corsair-captain', '/sprites/evil-pirate/south.png');
     this.load.svg(CREST, '/sprites/items/storm-crest.svg');
     if (this.port===CORAL) this.load.image('barnacle','/sprites/fisherman/south.png');
-    if (this.port!==REEF) {
-      const hull=this.port===CORAL?'05':this.port===COVE?'12':this.port===SKULL?'17':'03';
-      this.load.image(`ship-${hull}`,`/sprites/ships/ship-${hull}.png`);
-    }
+    if (this.port!==REEF) queueShip(this,this.mooredHull);
     queuePlayer(this.load);
     queueFish(this, waters[this.port].map(f => f.textureKey), this.party);
     // Show the ocean until the pier has arrived on a slow connection.
@@ -143,8 +141,7 @@ export default class StormReefScene extends Phaser.Scene {
     // Shared rail geometry, with port-specific boats, local wildlife and shore props.
     const color=this.port===CORAL?0x128575:this.port===COVE?0xec7625:this.port===SKULL?0x5c243b:0x08364f;
     this.add.rectangle(640,360,1280,720,color,this.port===SHOAL ? .46 : .21);
-    const hull=this.port===CORAL?'05':this.port===COVE?'12':this.port===SKULL?'17':'03';
-    const vessel=this.add.image(this.port===SKULL?785:337,241,`ship-${hull}`).setDisplaySize(94,94);
+    const vessel=this.add.image(this.port===SKULL?785:337,241,shipTexture(this,this.mooredHull)).setDisplaySize(94,94);
     this.tweens.add({targets:vessel,y:247,angle:3,duration:1700,repeat:-1,yoyo:true,ease:'Sine.easeInOut'});
     if (this.port===CORAL) {
       this.add.image(93,277,'palm-tree').setDisplaySize(209,261);
