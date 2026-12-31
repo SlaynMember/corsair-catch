@@ -237,7 +237,6 @@ export default class BeachScene extends Phaser.Scene {
 
   // ── Mobile input ──────────────────────────────────────────────────────
   private mobileInput?: MobileInput;
-  private mobileBackBtn?: Phaser.GameObjects.Container;
 
   // Extra key refs used by the starter picker
   private oneKey!:   Phaser.Input.Keyboard.Key;
@@ -437,7 +436,7 @@ export default class BeachScene extends Phaser.Scene {
       // Tap-to-advance for dialogue and talk overlay
       this.input.on('pointerdown', () => {
         if (this.dlgOpen)  this.dlgTapped  = true;
-        if (this.talkOpen) this.talkTapped = true;
+        if (this.talkOpen && this.talkPhase === 'dialogue') this.talkTapped = true;
         if (this.isFishing) this.fishTapped = true;
       });
 
@@ -1021,11 +1020,11 @@ export default class BeachScene extends Phaser.Scene {
   private createStarterPickerUI() {
     this.starterOverlay = this.add.container(W / 2, H / 2).setDepth(30);
 
-    // Full dark overlay — interactive to absorb stray taps and route to cards
+    // Full dark overlay — absorbs stray taps so mobile requires choosing an actual card
     const bg = this.add.rectangle(0, 0, W, H, 0x000000, 0.82);
     bg.setInteractive();
     bg.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-      if (!this.starterPickerOpen) return;
+      if (!this.starterPickerOpen || MobileInput.IS_MOBILE) return;
       // Determine which card was tapped by x position relative to overlay center
       const localX = pointer.x - W / 2;
       const gap = 360;
@@ -1142,10 +1141,7 @@ export default class BeachScene extends Phaser.Scene {
 
       // Mobile: single tap on any card to pick it directly
       if (MobileInput.IS_MOBILE) {
-        cardBg.setInteractive(
-          new Phaser.Geom.Rectangle(-150, -180, 300, 360),
-          Phaser.Geom.Rectangle.Contains
-        );
+        cardBg.setInteractive({ useHandCursor: true });
         cardBg.on('pointerdown', () => {
           if (!this.starterPickerOpen) return;
           this.starterSelection = i + 1;
@@ -1508,6 +1504,18 @@ export default class BeachScene extends Phaser.Scene {
       });
 
       row.add([cursor, label]);
+      // Direct pointer selection for the dialogue menu (no keyboard required).
+      if (MobileInput.IS_MOBILE) {
+        const hit = this.add.rectangle(0, 0, boxW - 60, 32, 0xffffff, 0.001)
+          .setOrigin(0, 0).setInteractive({ useHandCursor: true });
+        hit.on('pointerdown', () => {
+          if (!this.talkOpen || this.talkPhase !== 'menu') return;
+          this.talkMenuCursor = i;
+          this.updateTalkMenuCursor();
+          this.talkTapped = true;
+        });
+        row.add(hit);
+      }
       row.setVisible(false);
       this.talkOverlay.add(row);
       this.talkMenuItems.push(row);
@@ -1748,50 +1756,19 @@ export default class BeachScene extends Phaser.Scene {
   // MOBILE BUTTON BAR (top-left — bag, ship, back)
   // ═══════════════════════════════════════════════════════════════════════════
   private buildMobileButtons() {
-    const bar = this.add.container(0, 0).setScrollFactor(0).setDepth(900);
-    const btnR = 24;
-    const spacing = 56;
-    const startX = 40;
-    const startY = 40;
-
-    const makeBtn = (x: number, fill: number, label: string, fontSize: number) => {
-      const c = this.add.container(x, startY);
-      const circle = this.add.circle(0, 0, btnR, fill, 0.85);
-      circle.setStrokeStyle(2, 0x2c1011);
-      const txt = this.add.text(0, 0, label, {
-        fontFamily: 'PokemonDP, monospace',
-        fontSize: `${fontSize}px`,
-        color: '#f0e8d8',
-        stroke: '#000000',
-        strokeThickness: 2,
-      }).setOrigin(0.5);
-      c.add([circle, txt]);
-      circle.setInteractive(
-        new Phaser.Geom.Circle(0, 0, btnR + 10),
-        Phaser.Geom.Circle.Contains
-      );
-      return { container: c, circle };
-    };
-
-    // BAG button
-    const bag = makeBtn(startX, 0x8b6b4d, 'BAG', 11);
-    bag.circle.on('pointerdown', () => { this.toggleInventory(); });
-
-    // SHIP button
-    const ship = makeBtn(startX + spacing, 0x5a3a1a, 'SHIP', 11);
-    ship.circle.on('pointerdown', () => { this.toggleShipSelection(); });
-
-    // BACK button (only visible when an overlay is open)
-    const back = makeBtn(startX + spacing * 2, 0x8b3a2a, 'X', 18);
-    back.circle.on('pointerdown', () => {
-      if (this.invOpen) this.toggleInventory();
-      else if (this.teamOpen) this.toggleTeamPanel();
-      else if (this.shipOpen) this.toggleShipSelection();
+    // Inventory and team already have shared HUD buttons. Keep a large ship
+    // button here; the universal mobile MENU/BACK control handles closing.
+    const btn = this.add.container(56, 56).setScrollFactor(0).setDepth(900);
+    const circle = this.add.circle(0, 0, 40, 0x5a3a1a, 0.9).setStrokeStyle(2, 0x2c1011);
+    const txt = this.add.text(0, 0, 'SHIP', {
+      fontFamily: 'PokemonDP, monospace', fontSize: '18px', color: '#f0e8d8',
+      stroke: '#000000', strokeThickness: 2,
+    }).setOrigin(0.5);
+    btn.add([circle, txt]);
+    circle.setInteractive();
+    circle.on('pointerdown', () => {
+      if (!this.talkOpen && !this.dlgOpen && !this.isFishing && !this.starterPickerOpen && !this.invOpen && !this.teamOpen) this.toggleShipSelection();
     });
-    this.mobileBackBtn = back.container;
-    this.mobileBackBtn.setVisible(false);
-
-    bar.add([bag.container, ship.container, back.container]);
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -1881,6 +1858,8 @@ export default class BeachScene extends Phaser.Scene {
   update(_time: number, delta: number) {
     if (!this.ready || !this.player) return;
 
+    const backJustDown = Phaser.Input.Keyboard.JustDown(this.escKey) || (this.mobileInput?.isBackJustDown() ?? false);
+
     // ── Playtime tracking ────────────────────────────────────────────────
     this.playtime += delta / 1000;
 
@@ -1904,7 +1883,7 @@ export default class BeachScene extends Phaser.Scene {
     }
 
     // ESC closes talk overlay
-    if (this.talkOpen && Phaser.Input.Keyboard.JustDown(this.escKey)) {
+    if (this.talkOpen && backJustDown) {
       this.closeTalkOverlay();
       return;
     }
@@ -1921,7 +1900,8 @@ export default class BeachScene extends Phaser.Scene {
       return;
     }
     if (this.invOpen) {
-      if (spaceJustDown || (this.escKey && Phaser.Input.Keyboard.JustDown(this.escKey))) this.toggleInventory();
+      this.mobileInput?.showContextButtons('menu');
+      if (spaceJustDown || backJustDown) this.toggleInventory();
       return;
     }
 
@@ -1931,7 +1911,8 @@ export default class BeachScene extends Phaser.Scene {
       return;
     }
     if (this.teamOpen) {
-      if (spaceJustDown || (this.escKey && Phaser.Input.Keyboard.JustDown(this.escKey))) this.toggleTeamPanel();
+      this.mobileInput?.showContextButtons('menu');
+      if (spaceJustDown || backJustDown) this.toggleTeamPanel();
       return;
     }
 
@@ -1941,18 +1922,21 @@ export default class BeachScene extends Phaser.Scene {
       return;
     }
     if (this.shipOpen) {
-      this.tickShipSelection(spaceJustDown);
+      this.mobileInput?.showContextButtons('menu');
+      this.tickShipSelection(spaceJustDown, backJustDown);
       return;
     }
 
     // Fishing takes over everything
     if (this.isFishing) {
-      this.tickFishing(delta, spaceJustDown);
+      this.mobileInput?.showContextButtons('fishing');
+      if (backJustDown) this.endFishing();
+      else this.tickFishing(delta, spaceJustDown);
       return;
     }
 
     // ESC closes dialogue
-    if (this.dlgOpen && Phaser.Input.Keyboard.JustDown(this.escKey)) {
+    if (this.dlgOpen && backJustDown) {
       this.dlgQueue = [];
       this.dlgOpen = false;
       this.dlgContainer.setVisible(false);
@@ -1972,12 +1956,13 @@ export default class BeachScene extends Phaser.Scene {
     }
 
     // ESC opens pause menu when nothing else is open
-    if (Phaser.Input.Keyboard.JustDown(this.escKey)) {
+    if (backJustDown) {
       this.scene.pause('Beach');
       this.scene.launch('PauseMenu', { callingScene: 'Beach' });
       return;
     }
 
+    this.mobileInput?.showContextButtons('overworld');
     this.handleMovement(delta);
     this.updateEnemies(delta);
     this.tickCaptainNPC(delta);
@@ -2427,7 +2412,6 @@ export default class BeachScene extends Phaser.Scene {
       this.player.setVelocity(0, 0);
       this.refreshInventoryUI();
     }
-    this.mobileBackBtn?.setVisible(this.invOpen || this.teamOpen || this.shipOpen);
   }
 
   private refreshInventoryUI() {
@@ -2577,7 +2561,6 @@ export default class BeachScene extends Phaser.Scene {
       this.player.setVelocity(0, 0);
       this.refreshTeamUI();
     }
-    this.mobileBackBtn?.setVisible(this.invOpen || this.teamOpen || this.shipOpen);
   }
 
   private refreshTeamUI() {
@@ -3061,7 +3044,7 @@ export default class BeachScene extends Phaser.Scene {
       color:      '#ffe066',
     }).setOrigin(0.5);
     const shipHintStr = MobileInput.IS_MOBILE
-      ? 'Swipe to browse  |  TAP to select'
+      ? 'Tap arrows to browse  |  Tap a ship to equip'
       : 'A/D Navigate  |  W/S Page  |  SPACE Select  |  ESC Close';
     const hint = this.add.text(0, -270, shipHintStr, {
       fontFamily: 'PokemonDP, monospace',
@@ -3076,6 +3059,25 @@ export default class BeachScene extends Phaser.Scene {
 
     this.shipOverlay.add([bg, title, hint, pageText]);
     this.shipOverlay.setData('pageText', pageText);
+    if (MobileInput.IS_MOBILE) {
+      for (const direction of [-1, 1]) {
+        const x = direction * 170;
+        const hit = this.add.rectangle(x, 280, 124, 64, 0x5a3a1a)
+          .setStrokeStyle(2, 0xffe066).setInteractive({ useHandCursor: true });
+        const label = this.add.text(x, 280, direction < 0 ? 'PREV' : 'NEXT', {
+          fontFamily: 'PokemonDP', fontSize: '22px', color: '#ffe066',
+        }).setOrigin(0.5);
+        hit.on('pointerdown', () => {
+          const page = Phaser.Math.Clamp(this.shipPage + direction, 0, Math.ceil(SHIPS.length / 4) - 1);
+          if (page !== this.shipPage) {
+            this.shipPage = page;
+            this.shipCursor = this.shipPage * 4;
+            this.refreshShipCards();
+          }
+        });
+        this.shipOverlay.add([hit, label]);
+      }
+    }
 
     const cardSlots: Phaser.GameObjects.Container[] = [];
     for (let i = 0; i < 4; i++) {
@@ -3106,7 +3108,6 @@ export default class BeachScene extends Phaser.Scene {
       this.shipPage = Math.floor(selected / 4);
       this.refreshShipCards();
     }
-    this.mobileBackBtn?.setVisible(this.invOpen || this.teamOpen || this.shipOpen);
   }
 
   private refreshShipCards() {
@@ -3118,7 +3119,7 @@ export default class BeachScene extends Phaser.Scene {
     const selectedShip = (this.registry.get('selectedShip') as number) || 0;
     const startIdx = this.shipPage * 4;
 
-    pageText.setText(`Page ${this.shipPage + 1} / 5`);
+    pageText.setText(`Page ${this.shipPage + 1} / ${Math.ceil(SHIPS.length / 4)}`);
 
     for (let slot = 0; slot < 4; slot++) {
       const card = cardSlots[slot];
@@ -3140,6 +3141,14 @@ export default class BeachScene extends Phaser.Scene {
       const borderColor = isCursor ? 0xffe066 : (isSelected ? 0x44cc44 : 0x5a3a1a);
       const borderWidth = isCursor ? 4 : 2;
       cardBg.setStrokeStyle(borderWidth, borderColor);
+      if (MobileInput.IS_MOBILE) {
+        cardBg.setInteractive({ useHandCursor: true });
+        cardBg.on('pointerdown', () => {
+          if (!this.shipOpen) return;
+          this.shipCursor = shipIndex;
+          this.equipSelectedShip();
+        });
+      }
 
       const texKey = `ship-${String(spriteIdx).padStart(2, '0')}`;
       let shipVisual: Phaser.GameObjects.GameObject;
@@ -3236,11 +3245,11 @@ export default class BeachScene extends Phaser.Scene {
     }
   }
 
-  private tickShipSelection(spaceJustDown: boolean) {
+  private tickShipSelection(spaceJustDown: boolean, backJustDown: boolean) {
     const totalShips = SHIPS.length;
     const totalPages = Math.ceil(totalShips / 4);
 
-    if (Phaser.Input.Keyboard.JustDown(this.escKey)) {
+    if (backJustDown) {
       this.shipOpen = false;
       this.shipOverlay.setVisible(false);
       return;
@@ -3280,20 +3289,22 @@ export default class BeachScene extends Phaser.Scene {
       }
     }
 
-    if (spaceJustDown) {
-      const ship = SHIPS[this.shipCursor];
-      if (!ship) return;
-      const fishCaught = (this.registry.get('fishCaughtTotal') as number) || 0;
-      if (isShipUnlocked(ship.spriteIndex, fishCaught)) {
-        this.registry.set('selectedShip', ship.spriteIndex);
-        this.openDialogue([`${ship.name} equipped!`, 'Set sail when you are ready, Captain.']);
-        this.shipOpen = false;
-        this.shipOverlay.setVisible(false);
-      } else {
-        this.openDialogue([`This ship is locked.`, `Catch ${getUnlockRequirement(ship.spriteIndex)} fish to unlock it.`]);
-        this.shipOpen = false;
-        this.shipOverlay.setVisible(false);
-      }
+    if (spaceJustDown) this.equipSelectedShip();
+  }
+
+  private equipSelectedShip() {
+    const ship = SHIPS[this.shipCursor];
+    if (!ship) return;
+    const fishCaught = (this.registry.get('fishCaughtTotal') as number) || 0;
+    if (isShipUnlocked(ship.spriteIndex, fishCaught)) {
+      this.registry.set('selectedShip', ship.spriteIndex);
+      this.openDialogue([`${ship.name} equipped!`, 'Set sail when you are ready, Captain.']);
+      this.shipOpen = false;
+      this.shipOverlay.setVisible(false);
+    } else {
+      this.openDialogue([`This ship is locked.`, `Catch ${getUnlockRequirement(ship.spriteIndex)} fish to unlock it.`]);
+      this.shipOpen = false;
+      this.shipOverlay.setVisible(false);
     }
   }
 

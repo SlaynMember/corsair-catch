@@ -276,7 +276,6 @@ export default class SailingScene extends Phaser.Scene {
     if (MobileInput.IS_MOBILE) {
       this.mobileInput = new MobileInput(this);
       this.mobileInput.showContextButtons('sailing');
-      this.buildMobileReturnButton();
     }
 
     // ── Fade in ───────────────────────────────────────────────────────────
@@ -765,7 +764,7 @@ export default class SailingScene extends Phaser.Scene {
     this.dockPrompt.add(bg);
 
     // Text
-    const dockHint = MobileInput.IS_MOBILE ? 'TAP  ACT  TO  DOCK' : 'PRESS  SPACE  TO  DOCK';
+    const dockHint = MobileInput.IS_MOBILE ? 'TAP  DOCK  TO  DOCK' : 'PRESS  SPACE  TO  DOCK';
     const txt = this.add.text(0, 0, dockHint, {
       fontFamily: 'PixelPirate',
       fontSize: '20px',
@@ -831,7 +830,7 @@ export default class SailingScene extends Phaser.Scene {
     this.hudContainer.add(hintBar);
 
     const hintStr = MobileInput.IS_MOBILE
-      ? 'JOYSTICK: Sail    BOOST: Full Speed    DOCK at islands'
+      ? 'Joystick: Sail   BOOST: Full speed   DOCK: Island   BACK: Beach'
       : 'WASD: Sail    SHIFT: Full Speed    ESC: Return to Beach';
     const hintText = this.add.text(W / 2, H - 6, hintStr, {
       fontFamily: 'PokemonDP, monospace',
@@ -890,7 +889,7 @@ export default class SailingScene extends Phaser.Scene {
     if (!this.ready || !this.ship || this.transitioning) return;
 
     // ── ESC → return to beach ──────────────────────────────────────────────
-    if (Phaser.Input.Keyboard.JustDown(this.escKey)) {
+    if (Phaser.Input.Keyboard.JustDown(this.escKey) || (this.mobileInput?.isBackJustDown() ?? false)) {
       this.returnToBeach();
       return;
     }
@@ -1148,30 +1147,6 @@ export default class SailingScene extends Phaser.Scene {
     const dotX = mx + (this.ship.x / WORLD_W) * MAP_SIZE;
     const dotY = my + (this.ship.y / WORLD_H) * MAP_SIZE;
     this.minimapShipDot.setPosition(dotX, dotY);
-  }
-
-  // ═══════════════════════════════════════════════════════════════════════════
-  // MOBILE RETURN BUTTON
-  // ═══════════════════════════════════════════════════════════════════════════
-  private buildMobileReturnButton() {
-    const btn = this.add.container(50, 50).setScrollFactor(0).setDepth(900);
-    const circle = this.add.circle(0, 0, 24, 0x8b3a2a, 0.85);
-    circle.setStrokeStyle(2, 0x2c1011);
-    const txt = this.add.text(0, 0, 'BACK', {
-      fontFamily: 'PokemonDP, monospace',
-      fontSize: '11px',
-      color: '#f0e8d8',
-      stroke: '#000000',
-      strokeThickness: 2,
-    }).setOrigin(0.5);
-    btn.add([circle, txt]);
-    circle.setInteractive(
-      new Phaser.Geom.Circle(0, 0, 34),
-      Phaser.Geom.Circle.Contains
-    );
-    circle.on('pointerdown', () => {
-      this.returnToBeach();
-    });
   }
 
   // ═══════════════════════════════════════════════════════════════════════════

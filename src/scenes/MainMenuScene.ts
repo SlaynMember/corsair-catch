@@ -1,3 +1,4 @@
+import MobileInput from '../systems/MobileInput';
 import { hasSave, loadGame, deleteSave } from '../systems/SaveSystem';
 
 export default class MainMenuScene extends Phaser.Scene {
@@ -178,8 +179,8 @@ export default class MainMenuScene extends Phaser.Scene {
 
     // ── BUTTONS — soft teal pill shapes with golden border ──────────────
     const buttonDelay = totalEntrance + 800;
-    const continueY = height * 0.48;
-    const newGameY  = saveExists ? height * 0.58 : height * 0.52;
+    const continueY = height * (MobileInput.IS_MOBILE ? 0.46 : 0.48);
+    const newGameY  = saveExists ? height * (MobileInput.IS_MOBILE ? 0.62 : 0.58) : height * 0.52;
 
     let transitioning = false;
     const menuButtons: { bg: Phaser.GameObjects.Graphics; text: Phaser.GameObjects.Text; hitArea: Phaser.GameObjects.Rectangle; action: string }[] = [];
@@ -209,9 +210,9 @@ export default class MainMenuScene extends Phaser.Scene {
     };
 
     const makeButton = (y: number, label: string, action: string) => {
-      const btnW = 240;
-      const btnH = 48;
-      const radius = 24;
+      const btnW = MobileInput.IS_MOBILE ? 360 : 240;
+      const btnH = MobileInput.IS_MOBILE ? 90 : 48;
+      const radius = btnH / 2;
 
       // Rounded pill background
       const bg = this.add.graphics().setDepth(2).setAlpha(0);
