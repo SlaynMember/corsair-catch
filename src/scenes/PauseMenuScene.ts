@@ -11,11 +11,11 @@ import {
 import { saveFromScene, deleteSave } from '../systems/SaveSystem';
 import MobileInput from '../systems/MobileInput';
 
-const PANEL_W = 320;
-const PANEL_H = 300;
-const BTN_W   = 240;
-const BTN_H   = 44;
-const BTN_GAP = 12;
+const PANEL_W = MobileInput.IS_MOBILE ? 420 : 320;
+const PANEL_H = MobileInput.IS_MOBILE ? 480 : 300;
+const BTN_W   = MobileInput.IS_MOBILE ? 340 : 240;
+const BTN_H   = MobileInput.IS_MOBILE ? 78 : 44;
+const BTN_GAP = MobileInput.IS_MOBILE ? 14 : 12;
 
 interface PauseButton {
   container: Phaser.GameObjects.Container;
@@ -74,7 +74,7 @@ export default class PauseMenuScene extends Phaser.Scene {
       { label: 'QUIT TO MENU', action: 'quit' },
     ];
 
-    const startY = -PANEL_H / 2 + 70; // below header
+    const startY = -PANEL_H / 2 + (MobileInput.IS_MOBILE ? 88 : 70); // below header
     this.buttons = [];
 
     items.forEach((item, i) => {

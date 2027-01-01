@@ -1056,6 +1056,8 @@ export default class Beach2Scene extends Phaser.Scene {
   update(_time: number, delta: number) {
     if (!this.ready || !this.player) return;
 
+    const backJustDown = Phaser.Input.Keyboard.JustDown(this.escKey) || (this.mobileInput?.isBackJustDown() ?? false);
+
     const spaceDown     = this.spaceKey.isDown;
     const spaceJustDown = (spaceDown && !this.spacePrev) || (this.mobileInput?.isActionJustDown() ?? false) || this.dlgTapped || this.fishTapped;
     this.dlgTapped = false;
@@ -1068,7 +1070,8 @@ export default class Beach2Scene extends Phaser.Scene {
       return;
     }
     if (this.invOpen) {
-      if (spaceJustDown || (this.escKey && Phaser.Input.Keyboard.JustDown(this.escKey))) this.toggleInventory();
+      this.mobileInput?.showContextButtons('menu');
+      if (spaceJustDown || backJustDown) this.toggleInventory();
       return;
     }
 
@@ -1078,19 +1081,21 @@ export default class Beach2Scene extends Phaser.Scene {
       return;
     }
     if (this.teamOpen) {
-      if (spaceJustDown || (this.escKey && Phaser.Input.Keyboard.JustDown(this.escKey))) this.toggleTeamPanel();
+      this.mobileInput?.showContextButtons('menu');
+      if (spaceJustDown || backJustDown) this.toggleTeamPanel();
       return;
     }
 
     // Fishing overlay
     if (this.isFishing) {
       this.mobileInput?.showContextButtons('fishing');
-      this.tickFishing(delta, spaceJustDown);
+      if (backJustDown) this.endFishing();
+      else this.tickFishing(delta, spaceJustDown);
       return;
     }
 
     // ESC closes dialogue
-    if (this.dlgOpen && Phaser.Input.Keyboard.JustDown(this.escKey)) {
+    if (this.dlgOpen && backJustDown) {
       this.dlgQueue = [];
       this.dlgOpen = false;
       this.dlgContainer.setVisible(false);
@@ -1108,7 +1113,7 @@ export default class Beach2Scene extends Phaser.Scene {
     this.mobileInput?.showContextButtons('overworld');
 
     // ESC opens pause menu when nothing else is open
-    if (Phaser.Input.Keyboard.JustDown(this.escKey)) {
+    if (backJustDown) {
       this.scene.pause('Beach2');
       this.scene.launch('PauseMenu', { callingScene: 'Beach2' });
       return;

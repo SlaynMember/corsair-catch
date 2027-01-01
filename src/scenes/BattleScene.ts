@@ -564,7 +564,7 @@ export default class BattleScene extends Phaser.Scene {
       bg.setStrokeStyle(3, 0x2c1011);
       if (MobileInput.IS_MOBILE) {
         bg.setInteractive(
-          new Phaser.Geom.Rectangle(-136, -36, 272, 72),
+          new Phaser.Geom.Rectangle(-10, -10, 272, 72),
           Phaser.Geom.Rectangle.Contains
         );
       } else {
@@ -675,7 +675,7 @@ export default class BattleScene extends Phaser.Scene {
     bg.setStrokeStyle(2, 0x8b6b4d);
     if (MobileInput.IS_MOBILE) {
       bg.setInteractive(
-        new Phaser.Geom.Rectangle(-67, -28, 134, 56),
+        new Phaser.Geom.Rectangle(-10, -10, 134, 56),
         Phaser.Geom.Rectangle.Contains
       );
     } else {
@@ -762,6 +762,18 @@ export default class BattleScene extends Phaser.Scene {
     this.showTeamSwapPanel();
   }
 
+  /** Touch-friendly cancel outside the list, avoiding overlap with row targets. */
+  private addMobilePanelBack(panel: Phaser.GameObjects.Container, w: number, h: number, onBack: () => void) {
+    if (!MobileInput.IS_MOBILE) return;
+    const x = w / 2 + 55;
+    const y = -h / 2 + 44;
+    const bg = this.add.rectangle(x, y, 88, 88, 0x5a3a1a).setStrokeStyle(2, 0xffe066)
+      .setInteractive({ useHandCursor: true });
+    const label = this.add.text(x, y, 'BACK', { fontFamily: 'PokemonDP', fontSize: '20px', color: '#ffe066' }).setOrigin(0.5);
+    bg.on('pointerdown', onBack);
+    panel.add([bg, label]);
+  }
+
   private showTeamSwapPanel() {
     // Tear down any old panel
     if (this.teamSwapContainer) {
@@ -781,6 +793,7 @@ export default class BattleScene extends Phaser.Scene {
     addPanelFooter(this, panel, pw, ph, MobileInput.IS_MOBILE ? 'TAP to pick' : '[SPACE] pick  [ESC] cancel');
     addCornerRivets(this, panel, pw, ph);
     container.add([ov, panel]);
+    this.addMobilePanelBack(container, pw, ph, () => { this.closeTeamSwapPanel(); this.setButtonsEnabled(true); });
 
     const startY = -ph / 2 + 60;
 
@@ -956,6 +969,7 @@ export default class BattleScene extends Phaser.Scene {
     addPanelFooter(this, panel, pw, ph, MobileInput.IS_MOBILE ? 'TAP to pick' : '[SPACE] pick  [ESC] cancel');
     addCornerRivets(this, panel, pw, ph);
     container.add([ov, panel]);
+    this.addMobilePanelBack(container, pw, ph, () => { this.closeItemPanel(); });
 
     const startY = -ph / 2 + 60;
 
@@ -1068,6 +1082,7 @@ export default class BattleScene extends Phaser.Scene {
     addPanelFooter(this, panel, pw, ph, MobileInput.IS_MOBILE ? 'TAP to pick' : '[SPACE] pick  [ESC] cancel');
     addCornerRivets(this, panel, pw, ph);
     container.add([ov, panel]);
+    this.addMobilePanelBack(container, pw, ph, () => { this.itemTargetOpen = false; this.itemPanelOpen = true; this.showItemPanel(); });
 
     const startY = -ph / 2 + 60;
 
